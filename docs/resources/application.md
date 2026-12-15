@@ -465,7 +465,7 @@ resource "dokploy_application" "drop_app" {
 - `bitbucket_id` (String) Bitbucket integration ID. Required for Bitbucket source type.
 - `bitbucket_owner` (String) Bitbucket repository owner/workspace.
 - `bitbucket_repository` (String) Bitbucket repository name.
-- `branch` (String) Branch to deploy from (GitHub/GitLab/Bitbucket/Gitea).
+- `branch` (String) Branch to deploy from for GitHub source. When not set, `main` is used on create; Dokploy leaves it empty for non-GitHub sources.
 - `build_args` (String) Build arguments in KEY=VALUE format, one per line.
 - `build_path` (String) Build path within the repository for GitHub source. Prefer 'github_build_path' for consistency.
 - `build_registry_id` (String) Registry ID to push build images to.
@@ -484,7 +484,7 @@ resource "dokploy_application" "drop_app" {
 - `deploy_on_create` (Boolean) Trigger a deployment after creating the application.
 - `description` (String) A description of the application.
 - `docker_build_stage` (String) Target stage for multi-stage Docker builds.
-- `docker_context_path` (String) Docker build context path.
+- `docker_context_path` (String) Docker build context path. When not set, `.` is used on create.
 - `docker_image` (String) Docker image to use (for source_type 'docker'). Example: 'nginx:alpine'.
 - `dockerfile` (String) Raw Dockerfile content (for 'drop' source type or inline Dockerfile).
 - `dockerfile_path` (String) Path to the Dockerfile (relative to build path).
