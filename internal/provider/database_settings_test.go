@@ -6,13 +6,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
 const databaseSettingsJSON = `{"args":["-c","max_connections=200"],"networkIds":["net-1"],"detachDokployNetwork":true,
@@ -149,5 +152,80 @@ func TestJSONValidator(t *testing.T) {
 		if resp.Diagnostics.HasError() == valid {
 			t.Errorf("%q: valid = %v", value, !resp.Diagnostics.HasError())
 		}
+	}
+}
+
+// Create and Update against a fake that stores the instance the way Dokploy does: create takes only the basic fields,
+// update answers true. The resulting state must be fully known and keep the planned text.
+func TestDatabaseSettingsCreateAndUpdate(t *testing.T) {
+	ctx := t.Context()
+	for kind, r := range map[string]func(*client.DokployClient) resource.Resource{
+		"postgres": func(c *client.DokployClient) resource.Resource { return &PostgresResource{client: c} },
+		"redis":    func(c *client.DokployClient) resource.Resource { return &RedisResource{client: c} },
+	} {
+		t.Run(kind, func(t *testing.T) {
+			row := map[string]any{kind + "Id": "x-1", "replicas": 1, "applicationStatus": "idle", "dockerImage": kind + ":1", "networkIds": []any{},
+				"detachDokployNetwork": false, "args": nil, "healthCheckSwarm": nil, "stopGracePeriodSwarm": nil}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				b, _ := io.ReadAll(req.Body)
+				var body map[string]any
+				_ = json.Unmarshal(b, &body)
+				for k, v := range body {
+					row[k] = v
+				}
+				if strings.HasSuffix(req.URL.Path, ".update") {
+					_, _ = w.Write([]byte("true"))
+					return
+				}
+				_ = json.NewEncoder(w).Encode(row)
+			}))
+			defer srv.Close()
+			res := r(client.NewDokployClient(srv.URL, "test"))
+			sr := &resource.SchemaResponse{}
+			res.Schema(ctx, resource.SchemaRequest{}, sr)
+			null := tftypes.NewValue(sr.Schema.Type().TerraformType(ctx), nil)
+			planOf := func(settings DatabaseSettingsModel, id types.String) tfsdk.Plan {
+				p := tfsdk.Plan{Schema: sr.Schema, Raw: null}
+				var model any = PostgresResourceModel{ID: id, Name: types.StringValue("db"), AppName: types.StringValue("db"),
+					DatabaseName: types.StringValue("app"), DatabaseUser: types.StringValue("app"), DatabasePassword: types.StringValue("x"),
+					EnvironmentID: types.StringValue("env-1"), DockerImage: types.StringValue("postgres:1"), Replicas: types.Int64Value(1),
+					ApplicationStatus: types.StringValue("idle"), DatabaseSettingsModel: settings}
+				if kind == "redis" {
+					model = RedisResourceModel{ID: id, Name: types.StringValue("db"), AppNamePrefix: types.StringValue("db"), AppName: types.StringValue("db"),
+						DatabasePassword: types.StringValue("x"), EnvironmentID: types.StringValue("env-1"), DockerImage: types.StringValue("redis:1"),
+						Replicas: types.Int64Value(1), ApplicationStatus: types.StringValue("idle"), DatabaseSettingsModel: settings}
+				}
+				if d := p.Set(ctx, model); d.HasError() {
+					t.Fatal(d)
+				}
+				return p
+			}
+
+			settings := unknownDatabaseSettings()
+			settings.LabelsSwarm = types.StringValue(`{ "tier": "data" }`)
+			settings.NetworkIds = types.ListValueMust(types.StringType, []attr.Value{types.StringValue("net-1")})
+			created := &resource.CreateResponse{State: tfsdk.State{Schema: sr.Schema, Raw: null}}
+			res.Create(ctx, resource.CreateRequest{Plan: planOf(settings, types.StringUnknown())}, created)
+			if created.Diagnostics.HasError() || !created.State.Raw.IsFullyKnown() {
+				t.Fatalf("create: %v, state known: %v", created.Diagnostics, created.State.Raw.IsFullyKnown())
+			}
+			if !reflect.DeepEqual(row["labelsSwarm"], map[string]any{"tier": "data"}) || !reflect.DeepEqual(row["networkIds"], []any{"net-1"}) {
+				t.Fatalf("settings not stored: %v", row)
+			}
+
+			settings = settings.resolveUnknown(client.DatabaseSettings{NetworkIds: []string{"net-1"}})
+			settings.Args = types.ListValueMust(types.StringType, []attr.Value{types.StringValue("-v")})
+			settings.DetachDokployNetwork = types.BoolValue(true)
+			settings.LabelsSwarm = types.StringValue("null")
+			plan := planOf(settings, types.StringValue("x-1"))
+			updated := &resource.UpdateResponse{State: created.State}
+			res.Update(ctx, resource.UpdateRequest{Plan: plan, State: created.State}, updated)
+			if updated.Diagnostics.HasError() || !updated.State.Raw.Equal(plan.Raw) {
+				t.Fatalf("update must end in the planned state: %v\n%v\n%v", updated.Diagnostics, updated.State.Raw, plan.Raw)
+			}
+			if row["labelsSwarm"] != nil || row["detachDokployNetwork"] != true || !reflect.DeepEqual(row["args"], []any{"-v"}) {
+				t.Fatalf("update not stored: %v", row)
+			}
+		})
 	}
 }
