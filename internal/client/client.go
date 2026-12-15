@@ -2469,6 +2469,38 @@ type Domain struct {
 	Port            int64  `json:"port"`
 	HTTPS           bool   `json:"https"`
 	CertificateType string `json:"certificateType"`
+	DomainType      string `json:"domainType"` // application, compose, preview
+
+	// Settings sent only when they are not nil, so Dokploy keeps its own value for the rest.
+	InternalPath       *string  `json:"internalPath"`
+	StripPath          *bool    `json:"stripPath"`
+	Middlewares        []string `json:"middlewares"`
+	ForwardAuthEnabled *bool    `json:"forwardAuthEnabled"`
+	CustomEntrypoint   *string  `json:"customEntrypoint"`
+	CustomCertResolver *string  `json:"customCertResolver"`
+	Enabled            *bool    `json:"enabled"` // domain.update only; a new domain is always enabled
+}
+
+// addSettings puts the settings that are not nil into a domain.create or domain.update payload.
+func (d Domain) addSettings(payload map[string]interface{}) {
+	if d.InternalPath != nil {
+		payload["internalPath"] = *d.InternalPath
+	}
+	if d.StripPath != nil {
+		payload["stripPath"] = *d.StripPath
+	}
+	if d.Middlewares != nil {
+		payload["middlewares"] = d.Middlewares
+	}
+	if d.ForwardAuthEnabled != nil {
+		payload["forwardAuthEnabled"] = *d.ForwardAuthEnabled
+	}
+	if d.CustomEntrypoint != nil {
+		payload["customEntrypoint"] = *d.CustomEntrypoint
+	}
+	if d.CustomCertResolver != nil {
+		payload["customCertResolver"] = *d.CustomCertResolver
+	}
 }
 
 func (c *DokployClient) CreateDomain(domain Domain) (*Domain, error) {
@@ -2497,6 +2529,8 @@ func (c *DokployClient) CreateDomain(domain Domain) (*Domain, error) {
 	if domain.ServiceName != "" {
 		payload["serviceName"] = domain.ServiceName
 	}
+
+	domain.addSettings(payload)
 
 	resp, err := c.doRequest("POST", "domain.create", payload)
 	if err != nil {
@@ -2582,6 +2616,11 @@ func (c *DokployClient) UpdateDomain(domain Domain) (*Domain, error) {
 	} else {
 		payload["certificateType"] = "none"
 	}
+	domain.addSettings(payload)
+	if domain.Enabled != nil {
+		payload["enabled"] = *domain.Enabled
+	}
+
 	resp, err := c.doRequest("POST", "domain.update", payload)
 	if err != nil {
 		return nil, err
@@ -4007,6 +4046,8 @@ type Postgres struct {
 	ApplicationStatus string `json:"applicationStatus"`
 	Replicas          int    `json:"replicas"`
 	ServerID          string `json:"serverId"`
+
+	DatabaseSettings
 }
 
 // CreatePostgres creates a new PostgreSQL database instance.
@@ -4108,6 +4149,8 @@ func (c *DokployClient) UpdatePostgres(postgres Postgres) (*Postgres, error) {
 	if postgres.Replicas > 0 {
 		payload["replicas"] = postgres.Replicas
 	}
+
+	postgres.addTo(payload)
 
 	resp, err := c.doRequest("POST", "postgres.update", payload)
 	if err != nil {
@@ -4617,6 +4660,8 @@ type Redis struct {
 	ApplicationStatus string `json:"applicationStatus"`
 	Replicas          int    `json:"replicas"`
 	ServerID          string `json:"serverId"`
+
+	DatabaseSettings
 }
 
 // CreateRedis creates a new Redis database instance.
@@ -4715,6 +4760,8 @@ func (c *DokployClient) UpdateRedis(redis Redis) (*Redis, error) {
 	if redis.Replicas > 0 {
 		payload["replicas"] = redis.Replicas
 	}
+
+	redis.addTo(payload)
 
 	resp, err := c.doRequest("POST", "redis.update", payload)
 	if err != nil {

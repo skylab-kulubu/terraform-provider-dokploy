@@ -187,9 +187,6 @@ func (r *MountResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	// Content is read even when it is not configured, so an imported file mount keeps its content.
 	state.Content = mountContent(state.Content, mount.Content)
 
-	// Don't update Content from API as it might not be returned consistently
-	// Keep the value from state if it was set
-
 	// Derive ServiceID from the appropriate foreign key based on ServiceType
 	switch mount.ServiceType {
 	case "application":

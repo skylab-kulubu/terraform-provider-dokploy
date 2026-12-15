@@ -46,6 +46,8 @@ type RedisResourceModel struct {
 	ApplicationStatus types.String `tfsdk:"application_status"`
 	Replicas          types.Int64  `tfsdk:"replicas"`
 	ServerID          types.String `tfsdk:"server_id"`
+
+	DatabaseSettingsModel
 }
 
 func (r *RedisResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -158,6 +160,7 @@ func (r *RedisResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 		},
 	}
+	addDatabaseSettings(resp.Schema.Attributes)
 }
 
 func (r *RedisResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -206,9 +209,15 @@ func (r *RedisResource) Create(ctx context.Context, req resource.CreateRequest, 
 		(!plan.CPUReservation.IsNull() && !plan.CPUReservation.IsUnknown()) ||
 		(!plan.CPULimit.IsNull() && !plan.CPULimit.IsUnknown()) ||
 		(!plan.ExternalPort.IsNull() && !plan.ExternalPort.IsUnknown()) ||
-		(!plan.Replicas.IsNull() && !plan.Replicas.IsUnknown())
+		(!plan.Replicas.IsNull() && !plan.Replicas.IsUnknown()) ||
+		plan.isConfigured(ctx)
 
 	if needsUpdate {
+		settings, diags := plan.toAPI(ctx)
+		resp.Diagnostics.Append(diags...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		updateRedis := client.Redis{
 			RedisID:           createdRedis.RedisID,
 			Command:           plan.Command.ValueString(),
@@ -219,6 +228,7 @@ func (r *RedisResource) Create(ctx context.Context, req resource.CreateRequest, 
 			CPULimit:          plan.CPULimit.ValueString(),
 			ExternalPort:      int(plan.ExternalPort.ValueInt64()),
 			Replicas:          int(plan.Replicas.ValueInt64()),
+			DatabaseSettings:  settings,
 		}
 
 		_, err := r.client.UpdateRedis(updateRedis)
@@ -282,6 +292,7 @@ func (r *RedisResource) Create(ctx context.Context, req resource.CreateRequest, 
 	if !plan.ServerID.IsNull() || createdRedis.ServerID != "" {
 		plan.ServerID = types.StringValue(createdRedis.ServerID)
 	}
+	plan.DatabaseSettingsModel = plan.resolveUnknown(createdRedis.DatabaseSettings)
 
 	diags = resp.State.Set(ctx, plan)
 	resp.Diagnostics.Append(diags...)
@@ -353,6 +364,7 @@ func (r *RedisResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	if !state.ServerID.IsNull() || redis.ServerID != "" {
 		state.ServerID = types.StringValue(redis.ServerID)
 	}
+	state.DatabaseSettingsModel = state.fromAPI(redis.DatabaseSettings)
 
 	diags = resp.State.Set(ctx, state)
 	resp.Diagnostics.Append(diags...)
@@ -366,7 +378,14 @@ func (r *RedisResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		return
 	}
 
+	settings, diags := plan.toAPI(ctx)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	redis := client.Redis{
+		DatabaseSettings:  settings,
 		RedisID:           plan.ID.ValueString(),
 		Name:              plan.Name.ValueString(),
 		AppName:           plan.AppName.ValueString(),
@@ -430,6 +449,7 @@ func (r *RedisResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	if !plan.ExternalPort.IsNull() || updatedRedis.ExternalPort > 0 {
 		plan.ExternalPort = types.Int64Value(int64(updatedRedis.ExternalPort))
 	}
+	plan.DatabaseSettingsModel = plan.resolveUnknown(updatedRedis.DatabaseSettings)
 
 	diags = resp.State.Set(ctx, plan)
 	resp.Diagnostics.Append(diags...)

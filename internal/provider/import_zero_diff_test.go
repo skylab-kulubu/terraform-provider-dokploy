@@ -3,11 +3,11 @@ package provider
 // Import round trip against a fake Dokploy API: every resource is imported with an import block, its configuration is
 // generated from what Read put in state (plan -generate-config-out), and the plan must be a pure import (no-op).
 // On top of the no-op plan, every non-empty field of the Dokploy response must be present in the imported state, so a
-// field the provider forgets to read fails the test even when it happens not to produce a diff. Fields without any
-// attribute must be listed in the test case, either as identifiers and dates or as known gaps.
+// field the provider forgets to read fails the test even when it happens not to produce a diff. Only identifiers and
+// dates may have no attribute, and each test case lists its own.
 //
-// The responses in testdata/import are written by hand from the database schema and routers of Dokploy v0.30.7; they
-// are not recordings of a running server. The fake API answers GET only; any other request fails the test, so an import can never
+// The responses in testdata/import are synthetic: written by hand from the database schema and routers of Dokploy
+// v0.30.7, not recorded from a running server. The fake API answers GET only; any other request fails the test, so an import can never
 // write.
 //
 // These tests need Terraform >= 1.5 or OpenTofu (import blocks with generated configuration). They run when
@@ -90,10 +90,12 @@ func newFakeDokployAPI(t *testing.T) (*fakeDokployAPI, string) {
 			f.mounts[field(t, mt, "mountId")] = mt
 		}
 	}
-	pg := loadRecord(t, "postgres.json")
-	f.postgres[field(t, pg, "postgresId")] = pg
-	rd := loadRecord(t, "redis.json")
-	f.redis[field(t, rd, "redisId")] = rd
+	for _, suffix := range []string{"", "-defaults"} {
+		pg := loadRecord(t, "postgres"+suffix+".json")
+		f.postgres[field(t, pg, "postgresId")] = pg
+		rd := loadRecord(t, "redis"+suffix+".json")
+		f.redis[field(t, rd, "redisId")] = rd
+	}
 	traefik := map[string]string{}
 	for id, a := range f.apps {
 		traefik[id] = "http:\n  routers:\n    " + field(t, a, "appName") + "-router-1:\n      rule: Host(`example.com`)\n"
@@ -263,8 +265,6 @@ type importedFieldsCheck struct {
 	record  map[string]any
 	// identifiers are IDs and dates that are not configuration (the resource ID is the id attribute).
 	identifiers []string
-	// gaps are settings the provider has no attribute for yet.
-	gaps []string
 }
 
 func (c importedFieldsCheck) CheckPlan(_ context.Context, req plancheck.CheckPlanRequest, resp *plancheck.CheckPlanResponse) {
@@ -273,7 +273,7 @@ func (c importedFieldsCheck) CheckPlan(_ context.Context, req plancheck.CheckPla
 			continue
 		}
 		before, _ := rc.Change.Before.(map[string]any)
-		if p := unreadFields(c.record, before, append(append([]string{}, c.identifiers...), c.gaps...)...); len(p) > 0 {
+		if p := unreadFields(c.record, before, c.identifiers...); len(p) > 0 {
 			resp.Error = errors.New(c.address + ": " + strings.Join(p, "; "))
 		}
 		return
@@ -340,26 +340,46 @@ func TestImportRoundTripVolumeMount(t *testing.T) {
 		importedFieldsCheck{record: m, identifiers: []string{"mountId", "applicationId"}})
 }
 
+// Every setting of the domain is filled.
 func TestImportRoundTripDomain(t *testing.T) {
 	skipWithoutTerraform(t)
 	d := nested(t, loadRecord(t, "application-docker.json"), "domains", 0)
 	importRoundTrip(t, "dokploy_domain.test", "application:app-docker:dom-1",
-		importedFieldsCheck{record: d, identifiers: []string{"domainId", "createdAt", "uniqueConfigKey"},
-			gaps: []string{"domainType", "enabled", "internalPath"}})
+		importedFieldsCheck{record: d, identifiers: []string{"domainId", "createdAt", "uniqueConfigKey"}})
 }
 
+// A disabled domain with Dokploy's defaults.
+func TestImportRoundTripDomainDefaults(t *testing.T) {
+	skipWithoutTerraform(t)
+	d := nested(t, loadRecord(t, "application-docker.json"), "domains", 1)
+	importRoundTrip(t, "dokploy_domain.test", "application:app-docker:dom-2",
+		importedFieldsCheck{record: d, identifiers: []string{"domainId", "createdAt", "uniqueConfigKey"}})
+}
+
+// Every setting of the instance is filled, including all Swarm settings.
 func TestImportRoundTripPostgres(t *testing.T) {
 	skipWithoutTerraform(t)
 	importRoundTrip(t, "dokploy_postgres.test", "pg-1",
-		importedFieldsCheck{record: loadRecord(t, "postgres.json"), identifiers: []string{"postgresId", "createdAt"},
-			gaps: []string{"detachDokployNetwork", "networkIds"}})
+		importedFieldsCheck{record: loadRecord(t, "postgres.json"), identifiers: []string{"postgresId", "createdAt"}})
 }
 
+func TestImportRoundTripPostgresDefaults(t *testing.T) {
+	skipWithoutTerraform(t)
+	importRoundTrip(t, "dokploy_postgres.test", "pg-2",
+		importedFieldsCheck{record: loadRecord(t, "postgres-defaults.json"), identifiers: []string{"postgresId", "createdAt"}})
+}
+
+// Every setting of the instance is filled, including all Swarm settings.
 func TestImportRoundTripRedis(t *testing.T) {
 	skipWithoutTerraform(t)
 	importRoundTrip(t, "dokploy_redis.test", "rd-1",
-		importedFieldsCheck{record: loadRecord(t, "redis.json"), identifiers: []string{"redisId", "createdAt"},
-			gaps: []string{"detachDokployNetwork", "networkIds"}})
+		importedFieldsCheck{record: loadRecord(t, "redis.json"), identifiers: []string{"redisId", "createdAt"}})
+}
+
+func TestImportRoundTripRedisDefaults(t *testing.T) {
+	skipWithoutTerraform(t)
+	importRoundTrip(t, "dokploy_redis.test", "rd-2",
+		importedFieldsCheck{record: loadRecord(t, "redis-defaults.json"), identifiers: []string{"redisId", "createdAt"}})
 }
 
 // The field check itself, without Terraform: a provider that forgets a field must fail it.

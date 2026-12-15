@@ -2,6 +2,10 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
@@ -130,5 +134,25 @@ func TestUpdatePlanFromApplicationResolvesUnknownReadFields(t *testing.T) {
 	updatePlanFromApplication(&plan, &client.Application{Env: "A=2"})
 	if plan.Env.ValueString() != "A=2" {
 		t.Errorf("planned env changed: %v", plan.Env)
+	}
+}
+
+// Leaving env out keeps Dokploy's value (the plan carries the prior one); an empty string clears it.
+func TestSaveEnvironmentEmptyStringClears(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte("true"))
+	}))
+	defer srv.Close()
+	r := &ApplicationResource{client: client.NewDokployClient(srv.URL, "test")}
+
+	plan := ApplicationResourceModel{Env: types.StringValue(""), BuildArgs: types.StringValue("X=1"), BuildSecrets: types.StringNull()}
+	if err := r.saveEnvironment("app-1", &plan); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := body["env"]; !ok || v != "" || body["buildArgs"] != "X=1" {
+		t.Fatalf("want env cleared and build args kept, got %v", body)
 	}
 }

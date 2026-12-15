@@ -2,36 +2,104 @@
   "redisId": "rd-1",
   "name": "cache",
   "appName": "cache-j1K2l3",
-  "description": null,
+  "description": "Example redis",
   "databasePassword": "redis-password-1",
   "dockerImage": "redis:8",
-  "command": null,
-  "args": null,
-  "env": null,
-  "memoryReservation": null,
-  "memoryLimit": null,
-  "cpuReservation": null,
-  "cpuLimit": null,
-  "externalPort": null,
+  "command": "run-redis",
+  "args": [
+    "--maxmemory",
+    "256mb"
+  ],
+  "env": "TZ=UTC\nSHARED=${{project.SHARED}}",
+  "memoryReservation": "134217728",
+  "memoryLimit": "536870912",
+  "cpuReservation": "250000000",
+  "cpuLimit": "1000000000",
+  "externalPort": 16379,
   "createdAt": "2026-03-01T10:00:00.000Z",
   "applicationStatus": "done",
-  "healthCheckSwarm": null,
-  "restartPolicySwarm": null,
-  "placementSwarm": null,
-  "updateConfigSwarm": null,
-  "rollbackConfigSwarm": null,
-  "modeSwarm": null,
-  "labelsSwarm": null,
-  "networkSwarm": null,
-  "stopGracePeriodSwarm": null,
-  "endpointSpecSwarm": null,
-  "ulimitsSwarm": null,
+  "healthCheckSwarm": {
+    "Test": [
+      "CMD-SHELL",
+      "true && echo '<ok>'"
+    ],
+    "Interval": 10000000000,
+    "Timeout": 5000000000,
+    "StartPeriod": 30000000000,
+    "Retries": 5
+  },
+  "restartPolicySwarm": {
+    "Condition": "any",
+    "Delay": 5000000000,
+    "MaxAttempts": 3
+  },
+  "placementSwarm": {
+    "Constraints": [
+      "node.role==manager"
+    ],
+    "Preferences": [
+      {
+        "Spread": {
+          "SpreadDescriptor": "node.labels.zone"
+        }
+      }
+    ]
+  },
+  "updateConfigSwarm": {
+    "Parallelism": 1,
+    "Order": "stop-first",
+    "MaxFailureRatio": 0.1
+  },
+  "rollbackConfigSwarm": {
+    "Parallelism": 1,
+    "Order": "stop-first"
+  },
+  "modeSwarm": {
+    "Replicated": {
+      "Replicas": 1
+    }
+  },
+  "labelsSwarm": {
+    "tier": "data"
+  },
+  "networkSwarm": [
+    {
+      "Target": "data-net",
+      "Aliases": [
+        "db"
+      ]
+    }
+  ],
+  "stopGracePeriodSwarm": 60000000000,
+  "endpointSpecSwarm": {
+    "Mode": "dnsrr"
+  },
+  "ulimitsSwarm": [
+    {
+      "Name": "nofile",
+      "Soft": 1024,
+      "Hard": 65536
+    }
+  ],
   "replicas": 1,
   "environmentId": "env-1",
   "serverId": null,
-  "networkIds": ["net-1"],
+  "networkIds": [
+    "net-1",
+    "net-2"
+  ],
   "detachDokployNetwork": true,
-  "environment": {"environmentId": "env-1", "name": "production", "projectId": "proj-1", "isDefault": true, "project": {"projectId": "proj-1", "name": "Example", "organizationId": "org-1"}},
+  "environment": {
+    "environmentId": "env-1",
+    "name": "production",
+    "projectId": "proj-1",
+    "isDefault": true,
+    "project": {
+      "projectId": "proj-1",
+      "name": "Example",
+      "organizationId": "org-1"
+    }
+  },
   "mounts": [],
   "server": null
 }
