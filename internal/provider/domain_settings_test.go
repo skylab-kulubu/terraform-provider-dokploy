@@ -10,7 +10,10 @@ import (
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
 // A domain row of Dokploy v0.30.7 with every setting filled.
@@ -117,5 +120,68 @@ func TestDomainSettingsAreSentOnlyWhenKnown(t *testing.T) {
 	// domain.create has no enabled field.
 	if _, ok := bodies["/domain.create"]["enabled"]; ok || bodies["/domain.create"]["internalPath"] != "/api" {
 		t.Errorf("domain.create payload: %v", bodies["/domain.create"])
+	}
+}
+
+// Create and Update against a fake that stores the domain the way Dokploy does: create ignores enabled, both calls
+// return the stored row. The resulting state must be fully known and keep the planned values.
+func TestDomainCreateDisabledAndUpdate(t *testing.T) {
+	ctx := t.Context()
+	row := map[string]any{"domainId": "d-1", "domainType": "application", "internalPath": "/", "stripPath": false, "middlewares": []any{},
+		"forwardAuthEnabled": false, "customEntrypoint": nil, "customCertResolver": nil, "enabled": true}
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path)
+		b, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(b, &body)
+		for k, v := range body {
+			row[k] = v
+		}
+		_ = json.NewEncoder(w).Encode(row)
+	}))
+	defer srv.Close()
+	r := &DomainResource{client: client.NewDokployClient(srv.URL, "test")}
+	sr := &resource.SchemaResponse{}
+	r.Schema(ctx, resource.SchemaRequest{}, sr)
+	null := tftypes.NewValue(sr.Schema.Type().TerraformType(ctx), nil)
+
+	plan := DomainResourceModel{ID: types.StringUnknown(), ApplicationID: types.StringValue("app-1"), Host: types.StringValue("a.example.com"),
+		ServiceName: types.StringUnknown(), Path: types.StringValue("/v1"), Port: types.Int64Value(8080), HTTPS: types.BoolValue(true),
+		CertificateType: types.StringUnknown(), DomainType: types.StringUnknown(), Enabled: types.BoolValue(false),
+		InternalPath: types.StringUnknown(), StripPath: types.BoolValue(true), Middlewares: types.ListUnknown(types.StringType),
+		ForwardAuthEnabled: types.BoolUnknown(), CustomEntrypoint: types.StringUnknown(), CustomCertResolver: types.StringUnknown()}
+	cp := tfsdk.Plan{Schema: sr.Schema, Raw: null}
+	if d := cp.Set(ctx, plan); d.HasError() {
+		t.Fatal(d)
+	}
+	created := &resource.CreateResponse{State: tfsdk.State{Schema: sr.Schema, Raw: null}}
+	r.Create(ctx, resource.CreateRequest{Plan: cp}, created)
+	if created.Diagnostics.HasError() || !created.State.Raw.IsFullyKnown() {
+		t.Fatalf("create: %v, state known: %v", created.Diagnostics, created.State.Raw.IsFullyKnown())
+	}
+	if !reflect.DeepEqual(calls, []string{"/domain.create", "/domain.update"}) || row["enabled"] != false {
+		t.Fatalf("want create followed by the update that disables the domain, got %v enabled=%v", calls, row["enabled"])
+	}
+	var st DomainResourceModel
+	if d := created.State.Get(ctx, &st); d.HasError() {
+		t.Fatal(d)
+	}
+	if st.Enabled.ValueBool() || !st.StripPath.ValueBool() || st.InternalPath.ValueString() != "/" || st.DomainType.ValueString() != "application" || !st.CustomEntrypoint.IsNull() {
+		t.Fatalf("state after create: %+v", st)
+	}
+
+	st.Enabled, st.Middlewares = types.BoolValue(true), strs("auth@file")
+	up := tfsdk.Plan{Schema: sr.Schema, Raw: null}
+	if d := up.Set(ctx, st); d.HasError() {
+		t.Fatal(d)
+	}
+	updated := &resource.UpdateResponse{State: created.State}
+	r.Update(ctx, resource.UpdateRequest{Plan: up, State: created.State}, updated)
+	if updated.Diagnostics.HasError() || !updated.State.Raw.Equal(up.Raw) {
+		t.Fatalf("update must end in the planned state: %v\n%v\n%v", updated.Diagnostics, updated.State.Raw, up.Raw)
+	}
+	if row["enabled"] != true || !reflect.DeepEqual(row["middlewares"], []any{"auth@file"}) {
+		t.Fatalf("update not stored: %v", row)
 	}
 }
