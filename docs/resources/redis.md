@@ -84,7 +84,7 @@ resource "dokploy_redis" "external" {
 
 ### Required
 
-- `app_name_prefix` (String) Application name prefix for the Redis instance. Dokploy will append a random suffix to create the final app_name. On import it is taken from app_name without the suffix.
+- `app_name_prefix` (String) Application name prefix for the Redis instance. Dokploy will append a random suffix to create the final app_name. On import it is taken from app_name without the suffix. It only names a new instance: changing it on an existing one is an error, because replacing the instance would delete its data.
 - `environment_id` (String) ID of the environment to deploy the Redis instance in.
 - `name` (String) Name of the Redis instance.
 

@@ -69,10 +69,7 @@ func (r *RedisResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 			"app_name_prefix": schema.StringAttribute{
 				Required:    true,
-				Description: "Application name prefix for the Redis instance. Dokploy will append a random suffix to create the final app_name. On import it is taken from app_name without the suffix.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				Description: "Application name prefix for the Redis instance. Dokploy will append a random suffix to create the final app_name. On import it is taken from app_name without the suffix. It only names a new instance: changing it on an existing one is an error, because replacing the instance would delete its data.",
 			},
 			"app_name": schema.StringAttribute{
 				Computed:    true,
@@ -393,7 +390,7 @@ func (r *RedisResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	}
 
 	// Update required and computed fields.
-	// Note: AppNamePrefix is not updated - it's user-provided config that triggers replace.
+	// Note: AppNamePrefix is not updated - it only names a new instance (see ModifyPlan).
 	plan.Name = types.StringValue(updatedRedis.Name)
 	// Update the computed app_name from server.
 	plan.AppName = types.StringValue(updatedRedis.AppName)
@@ -462,6 +459,24 @@ func (r *RedisResource) ImportState(ctx context.Context, req resource.ImportStat
 
 // ModifyPlan requires database_password when the instance is created. The attribute is optional so that an imported
 // instance (whose generated configuration cannot contain the sensitive value) plans no change.
+//
+// It also rejects a new app_name_prefix on an existing instance. After an import the prefix is derived from app_name,
+// so correcting it in configuration must not plan a replacement: that would delete the instance and its data.
 func (r *RedisResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	requirePasswordOnCreate(ctx, req, resp, "Redis instance")
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	var planned, current, appName types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("app_name_prefix"), &planned)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("app_name_prefix"), &current)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("app_name"), &appName)...)
+	if resp.Diagnostics.HasError() || planned.IsUnknown() || planned.Equal(current) ||
+		prefixFitsAppName(planned.ValueString(), appName.ValueString()) {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(path.Root("app_name_prefix"), "app_name_prefix cannot be changed",
+		fmt.Sprintf("The Redis instance already exists as %q and Dokploy does not rename it from a prefix. Replacing it would delete its data, "+
+			"so this provider does not plan a replacement. Keep app_name_prefix = %q, or destroy this instance and create a new one explicitly.",
+			appName.ValueString(), current.ValueString()))
 }

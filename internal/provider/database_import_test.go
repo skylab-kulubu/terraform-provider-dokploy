@@ -167,3 +167,30 @@ func TestDatabasePasswordRequiredOnCreateOnly(t *testing.T) {
 		}
 	}
 }
+
+// A changed prefix must never plan a replacement (that deletes the data); it is an error unless it also describes the
+// existing app name.
+func TestRedisPrefixChangeNeverReplaces(t *testing.T) {
+	r := &RedisResource{}
+	s := resourceSchema(t, r)
+	if a, ok := s.Attributes["app_name_prefix"].(schema.StringAttribute); !ok || len(a.PlanModifiers) != 0 {
+		t.Fatalf("app_name_prefix must have no plan modifier (RequiresReplace deletes the instance)")
+	}
+	str := func(v string) tftypes.Value { return tftypes.NewValue(tftypes.String, v) }
+	state := objectWith(t, s, map[string]tftypes.Value{
+		"id": str("r-1"), "app_name": str("cache-server"), "app_name_prefix": str("cache"), "database_password": str("x")})
+	for prefix, wantErr := range map[string]bool{"cache": false, "cache-server": false, "other": true, "cache-serve": true} {
+		plan := objectWith(t, s, map[string]tftypes.Value{
+			"id": str("r-1"), "app_name": str("cache-server"), "app_name_prefix": str(prefix), "database_password": str("x")})
+		req := resource.ModifyPlanRequest{
+			Config: tfsdk.Config{Schema: s, Raw: plan},
+			Plan:   tfsdk.Plan{Schema: s, Raw: plan},
+			State:  tfsdk.State{Schema: s, Raw: state},
+		}
+		resp := &resource.ModifyPlanResponse{Plan: req.Plan}
+		r.ModifyPlan(t.Context(), req, resp)
+		if resp.Diagnostics.HasError() != wantErr || len(resp.RequiresReplace) != 0 {
+			t.Errorf("prefix %q: error=%v replace=%v, want error=%v and no replacement", prefix, resp.Diagnostics, resp.RequiresReplace, wantErr)
+		}
+	}
+}
