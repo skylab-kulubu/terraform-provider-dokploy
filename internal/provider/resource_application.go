@@ -8,11 +8,14 @@ import (
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -169,6 +172,15 @@ type ApplicationResourceModel struct {
 
 	// Traefik configuration
 	TraefikConfig types.String `tfsdk:"traefik_config"`
+
+	// Networks (Dokploy's Networks feature)
+	NetworkIds           types.List `tfsdk:"network_ids"`
+	DetachDokployNetwork types.Bool `tfsdk:"detach_dokploy_network"`
+
+	// Metadata returned by application.one (computed)
+	CreatedAt            types.String `tfsdk:"created_at"`
+	RefreshToken         types.String `tfsdk:"refresh_token"`
+	HasGitProviderAccess types.Bool   `tfsdk:"has_git_provider_access"`
 }
 
 func (r *ApplicationResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -684,6 +696,46 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Description: "Custom Traefik configuration for the application. This allows you to define custom routing rules, middleware, and other Traefik-specific settings.",
 			},
+
+			// Networks
+			"network_ids": schema.ListAttribute{
+				Optional:    true,
+				Computed:    true,
+				ElementType: types.StringType,
+				Description: "IDs of Dokploy networks (Networks page) the application joins on deploy. Ignored by Dokploy while network_swarm is set. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"detach_dokploy_network": schema.BoolAttribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "Do not attach the application to the default dokploy-network on deploy. Ignored by Dokploy while network_swarm is set. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+
+			// Metadata
+			"created_at": schema.StringAttribute{
+				Computed:    true,
+				Description: "When the application was created (ISO 8601).",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"refresh_token": schema.StringAttribute{
+				Computed:    true,
+				Sensitive:   true,
+				Description: "Token in the application's deploy webhook URL.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"has_git_provider_access": schema.BoolAttribute{
+				Computed:    true,
+				Description: "Whether the API key's user may use the application's Git provider.",
+			},
 		},
 	}
 }
@@ -1126,6 +1178,19 @@ func (r *ApplicationResource) updateGeneralSettings(appID string, plan *Applicat
 		generalApp.EndpointSpecSwarm = m
 	}
 
+	// Networks
+	if !plan.NetworkIds.IsNull() && !plan.NetworkIds.IsUnknown() {
+		ids := []string{}
+		if diags := plan.NetworkIds.ElementsAs(context.Background(), &ids, false); diags.HasError() {
+			return fmt.Errorf("invalid network_ids")
+		}
+		generalApp.NetworkIds = ids
+	}
+	if !plan.DetachDokployNetwork.IsNull() && !plan.DetachDokployNetwork.IsUnknown() {
+		v := plan.DetachDokployNetwork.ValueBool()
+		generalApp.DetachDokployNetwork = &v
+	}
+
 	_, err := r.client.UpdateApplicationGeneral(generalApp)
 	return err
 }
@@ -1270,6 +1335,21 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	// Update computed fields
 	plan.AutoDeploy = types.BoolValue(app.AutoDeploy)
 	plan.EnableSubmodules = types.BoolValue(app.EnableSubmodules)
+
+	// Networks and metadata: values the plan left unknown come from the API.
+	if plan.NetworkIds.IsUnknown() {
+		plan.NetworkIds = networkIDsFromAPI(app.NetworkIds)
+	}
+	if plan.DetachDokployNetwork.IsUnknown() {
+		plan.DetachDokployNetwork = types.BoolPointerValue(app.DetachDokployNetwork)
+	}
+	if plan.CreatedAt.IsUnknown() {
+		plan.CreatedAt = optionalString(app.CreatedAt)
+	}
+	if plan.RefreshToken.IsUnknown() {
+		plan.RefreshToken = optionalString(app.RefreshToken)
+	}
+	plan.HasGitProviderAccess = types.BoolPointerValue(app.HasGitProviderAccess)
 
 	if app.Replicas > 0 {
 		plan.Replicas = types.Int64Value(int64(app.Replicas))
@@ -1532,6 +1612,27 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 			plan.EndpointSpecSwarm = types.StringValue(string(jsonBytes))
 		}
 	}
+}
+
+// networkIDsFromAPI is the network_ids value for the API's networkIds: a list (empty when the application joins no
+// extra network) or null when the API does not return the field (Dokploy releases without the Networks feature).
+func networkIDsFromAPI(ids []string) types.List {
+	if ids == nil {
+		return types.ListNull(types.StringType)
+	}
+	elems := make([]attr.Value, 0, len(ids))
+	for _, id := range ids {
+		elems = append(elems, types.StringValue(id))
+	}
+	return types.ListValueMust(types.StringType, elems)
+}
+
+// optionalString is null for an empty API value.
+func optionalString(v string) types.String {
+	if v == "" {
+		return types.StringNull()
+	}
+	return types.StringValue(v)
 }
 
 func readApplicationIntoState(state *ApplicationResourceModel, app *client.Application) {
@@ -1821,6 +1922,13 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 
 	// Application status (computed)
 	state.ApplicationStatus = types.StringValue(app.ApplicationStatus)
+
+	// Networks and metadata
+	state.NetworkIds = networkIDsFromAPI(app.NetworkIds)
+	state.DetachDokployNetwork = types.BoolPointerValue(app.DetachDokployNetwork)
+	state.CreatedAt = optionalString(app.CreatedAt)
+	state.RefreshToken = optionalString(app.RefreshToken)
+	state.HasGitProviderAccess = types.BoolPointerValue(app.HasGitProviderAccess)
 
 	// Docker Swarm fields - convert maps to JSON strings
 	if app.HealthCheckSwarm != nil {
