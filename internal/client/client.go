@@ -886,6 +886,15 @@ type Application struct {
 
 	// Timestamps
 	CreatedAt string `json:"createdAt"`
+
+	// Networks: extra Dokploy networks joined on deploy, and whether to leave the default dokploy-network.
+	// DetachDokployNetwork is a pointer so an unset value is not sent in application.update.
+	NetworkIds           []string `json:"networkIds"`
+	DetachDokployNetwork *bool    `json:"detachDokployNetwork"`
+
+	// Metadata returned by application.one
+	RefreshToken         string `json:"refreshToken"`
+	HasGitProviderAccess *bool  `json:"hasGitProviderAccess"`
 }
 
 func (c *DokployClient) CreateApplication(app Application) (*Application, error) {
@@ -995,6 +1004,14 @@ func (c *DokployClient) UpdateApplicationGeneral(app Application) (*Application,
 	}
 	if app.EntryPoint != "" {
 		payload["entrypoint"] = app.EntryPoint
+	}
+
+	// Networks: a non-nil slice is sent as is (an empty slice leaves all extra networks).
+	if app.NetworkIds != nil {
+		payload["networkIds"] = app.NetworkIds
+	}
+	if app.DetachDokployNetwork != nil {
+		payload["detachDokployNetwork"] = *app.DetachDokployNetwork
 	}
 
 	resp, err := c.doRequest("POST", "application.update", payload)
