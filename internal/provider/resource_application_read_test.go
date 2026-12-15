@@ -14,8 +14,8 @@ import (
 // configuration that leaves them out does not plan a change, and an import (where nothing is configured yet) still
 // carries their values into state.
 var applicationReadFromAPI = map[string]bool{ // name → sensitive
-	"env": false, "build_args": false, "build_secrets": true, "password": true,
-	"preview_env": false, "preview_build_args": false, "preview_build_secrets": true,
+	"env": true, "build_args": true, "build_secrets": true, "password": true,
+	"preview_env": true, "preview_build_args": true, "preview_build_secrets": true,
 	"build_path": false, "github_build_path": false, "gitlab_build_path": false,
 	"bitbucket_build_path": false, "gitea_build_path": false, "custom_git_build_path": false,
 }

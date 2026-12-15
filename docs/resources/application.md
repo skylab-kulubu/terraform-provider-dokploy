@@ -466,7 +466,7 @@ resource "dokploy_application" "drop_app" {
 - `bitbucket_owner` (String) Bitbucket repository owner/workspace.
 - `bitbucket_repository` (String) Bitbucket repository name.
 - `branch` (String) Branch to deploy from for GitHub source. When not set, `main` is used on create; Dokploy leaves it empty for non-GitHub sources.
-- `build_args` (String) Build arguments in KEY=VALUE format, one per line. Read from Dokploy when not set.
+- `build_args` (String, Sensitive) Build arguments in KEY=VALUE format, one per line. Read from Dokploy when not set.
 - `build_path` (String) Build path within the repository for GitHub source. Prefer 'github_build_path' for consistency. Read from Dokploy when not set.
 - `build_registry_id` (String) Registry ID to push build images to.
 - `build_secrets` (String, Sensitive) Build secrets in KEY=VALUE format, one per line. Read from Dokploy when not set.
@@ -493,7 +493,7 @@ resource "dokploy_application" "drop_app" {
 - `enable_submodules` (Boolean) Enable Git submodules support.
 - `enabled` (Boolean) Whether the application is enabled.
 - `endpoint_spec_swarm` (String) Endpoint specification for Docker Swarm mode (JSON format).
-- `env` (String) Environment variables in KEY=VALUE format, one per line. Read from Dokploy when not set.
+- `env` (String, Sensitive) Environment variables in KEY=VALUE format, one per line. Read from Dokploy when not set.
 - `gitea_branch` (String) Gitea branch to deploy from.
 - `gitea_build_path` (String) Build path within the Gitea repository. Read from Dokploy when not set.
 - `gitea_id` (String) Gitea integration ID. Required for Gitea source type.
@@ -523,12 +523,12 @@ resource "dokploy_application" "drop_app" {
 - `owner` (String) Repository owner/organization for GitHub source. Prefer 'github_owner' for consistency.
 - `password` (String, Sensitive) Password for Docker registry authentication. Read from Dokploy when not set.
 - `placement_swarm` (String) Placement constraints for Docker Swarm mode (JSON format).
-- `preview_build_args` (String) Build arguments for preview deployments. Read from Dokploy when not set.
+- `preview_build_args` (String, Sensitive) Build arguments for preview deployments. Read from Dokploy when not set.
 - `preview_build_secrets` (String, Sensitive) Build secrets for preview deployments in KEY=VALUE format. Read from Dokploy when not set.
 - `preview_certificate_type` (String) Certificate type for preview deployments: letsencrypt, none.
 - `preview_custom_cert_resolver` (String) Custom certificate resolver for preview deployments.
 - `preview_deployments_enabled` (Boolean) Enable preview deployments for pull requests.
-- `preview_env` (String) Environment variables for preview deployments. Read from Dokploy when not set.
+- `preview_env` (String, Sensitive) Environment variables for preview deployments. Read from Dokploy when not set.
 - `preview_https` (Boolean) Enable HTTPS for preview deployments.
 - `preview_labels` (List of String) Labels for preview deployments.
 - `preview_limit` (Number) Maximum number of concurrent preview deployments.
