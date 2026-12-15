@@ -133,7 +133,11 @@
       "previewDeploymentId": null,
       "certificateType": "letsencrypt",
       "internalPath": "/",
-      "stripPath": false
+      "stripPath": false,
+      "customEntrypoint": null,
+      "middlewares": [],
+      "forwardAuthEnabled": false,
+      "enabled": true
     }
   ],
   "deployments": [],
@@ -150,6 +154,7 @@
       "applicationId": "app-docker",
       "postgresId": null,
       "mariadbId": null,
+      "libsqlId": null,
       "mongoId": null,
       "mysqlId": null,
       "redisId": null,
@@ -167,6 +172,7 @@
       "applicationId": "app-docker",
       "postgresId": null,
       "mariadbId": null,
+      "libsqlId": null,
       "mongoId": null,
       "mysqlId": null,
       "redisId": null,

@@ -29,8 +29,8 @@
   "replicas": 1,
   "environmentId": "env-1",
   "serverId": null,
-  "networkIds": [],
-  "detachDokployNetwork": false,
+  "networkIds": ["net-1"],
+  "detachDokployNetwork": true,
   "environment": {"environmentId": "env-1", "name": "production", "projectId": "proj-1", "isDefault": true, "project": {"projectId": "proj-1", "name": "Example", "organizationId": "org-1"}},
   "mounts": [],
   "server": null
