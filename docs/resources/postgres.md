@@ -19,7 +19,6 @@ Manages a PostgreSQL database instance in Dokploy.
 
 - `app_name` (String) Application name prefix for the PostgreSQL instance. Dokploy will append a random suffix.
 - `database_name` (String) Name of the database to create.
-- `database_password` (String, Sensitive) Password for the database user.
 - `database_user` (String) Database user name.
 - `environment_id` (String) ID of the environment to deploy the PostgreSQL instance in.
 - `name` (String) Name of the PostgreSQL instance.
@@ -29,6 +28,7 @@ Manages a PostgreSQL database instance in Dokploy.
 - `command` (String) Custom command to run in the container.
 - `cpu_limit` (String) CPU limit for the container.
 - `cpu_reservation` (String) CPU reservation for the container.
+- `database_password` (String, Sensitive) Password for the database user. Required when creating. Read from Dokploy, so an imported instance needs no value in configuration; the value is stored in state (encrypt state).
 - `description` (String) Description of the PostgreSQL instance.
 - `docker_image` (String) Docker image to use (defaults to postgres:15).
 - `env` (String) Environment variables for the container.

@@ -84,8 +84,7 @@ resource "dokploy_redis" "external" {
 
 ### Required
 
-- `app_name_prefix` (String) Application name prefix for the Redis instance. Dokploy will append a random suffix to create the final app_name.
-- `database_password` (String, Sensitive) Password for the Redis database.
+- `app_name_prefix` (String) Application name prefix for the Redis instance. Dokploy will append a random suffix to create the final app_name. On import it is taken from app_name without the suffix.
 - `environment_id` (String) ID of the environment to deploy the Redis instance in.
 - `name` (String) Name of the Redis instance.
 
@@ -94,6 +93,7 @@ resource "dokploy_redis" "external" {
 - `command` (String) Custom command to run in the Redis container.
 - `cpu_limit` (String) CPU limit for the Redis container.
 - `cpu_reservation` (String) CPU reservation for the Redis container.
+- `database_password` (String, Sensitive) Password for the Redis database. Required when creating. Read from Dokploy, so an imported instance needs no value in configuration; the value is stored in state (encrypt state).
 - `description` (String) Description of the Redis instance.
 - `docker_image` (String) Docker image to use for Redis (defaults to official Redis image).
 - `env` (String) Environment variables for the Redis container.
