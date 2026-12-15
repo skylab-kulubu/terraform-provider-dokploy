@@ -17,6 +17,7 @@ import (
 
 var _ resource.Resource = &PostgresResource{}
 var _ resource.ResourceWithImportState = &PostgresResource{}
+var _ resource.ResourceWithModifyPlan = &PostgresResource{}
 
 func NewPostgresResource() resource.Resource {
 	return &PostgresResource{}
@@ -93,9 +94,13 @@ func (r *PostgresResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				},
 			},
 			"database_password": schema.StringAttribute{
-				Required:    true,
+				Optional:    true,
+				Computed:    true,
 				Sensitive:   true,
-				Description: "Password for the database user.",
+				Description: "Password for the database user. Required when creating. Read from Dokploy, so an imported instance needs no value in configuration; the value is stored in state (encrypt state).",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"docker_image": schema.StringAttribute{
 				Optional:    true,
@@ -353,6 +358,7 @@ func (r *PostgresResource) mapPostgresToState(state *PostgresResourceModel, post
 	state.ApplicationStatus = types.StringValue(postgres.ApplicationStatus)
 	state.DatabaseName = types.StringValue(postgres.DatabaseName)
 	state.DatabaseUser = types.StringValue(postgres.DatabaseUser)
+	state.DatabasePassword = databasePasswordFromAPI(state.DatabasePassword, postgres.DatabasePassword)
 
 	if postgres.DockerImage != "" {
 		state.DockerImage = types.StringValue(postgres.DockerImage)
@@ -391,4 +397,10 @@ func (r *PostgresResource) mapPostgresToState(state *PostgresResourceModel, post
 	if !state.ServerID.IsNull() || postgres.ServerID != "" {
 		state.ServerID = types.StringValue(postgres.ServerID)
 	}
+}
+
+// ModifyPlan requires database_password when the instance is created. The attribute is optional so that an imported
+// instance (whose generated configuration cannot contain the sensitive value) plans no change.
+func (r *PostgresResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	requirePasswordOnCreate(ctx, req, resp, "PostgreSQL instance")
 }

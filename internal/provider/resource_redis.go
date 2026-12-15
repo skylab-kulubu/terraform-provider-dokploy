@@ -17,6 +17,7 @@ import (
 
 var _ resource.Resource = &RedisResource{}
 var _ resource.ResourceWithImportState = &RedisResource{}
+var _ resource.ResourceWithModifyPlan = &RedisResource{}
 
 func NewRedisResource() resource.Resource {
 	return &RedisResource{}
@@ -68,7 +69,7 @@ func (r *RedisResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 			"app_name_prefix": schema.StringAttribute{
 				Required:    true,
-				Description: "Application name prefix for the Redis instance. Dokploy will append a random suffix to create the final app_name.",
+				Description: "Application name prefix for the Redis instance. Dokploy will append a random suffix to create the final app_name. On import it is taken from app_name without the suffix.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
@@ -85,9 +86,13 @@ func (r *RedisResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Description: "Description of the Redis instance.",
 			},
 			"database_password": schema.StringAttribute{
-				Required:    true,
+				Optional:    true,
+				Computed:    true,
 				Sensitive:   true,
-				Description: "Password for the Redis database.",
+				Description: "Password for the Redis database. Required when creating. Read from Dokploy, so an imported instance needs no value in configuration; the value is stored in state (encrypt state).",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"docker_image": schema.StringAttribute{
 				Optional:    true,
@@ -240,6 +245,7 @@ func (r *RedisResource) Create(ctx context.Context, req resource.CreateRequest, 
 	plan.AppName = types.StringValue(createdRedis.AppName)
 	plan.EnvironmentID = types.StringValue(createdRedis.EnvironmentID)
 	plan.ApplicationStatus = types.StringValue(createdRedis.ApplicationStatus)
+	plan.DatabasePassword = databasePasswordFromAPI(plan.DatabasePassword, createdRedis.DatabasePassword)
 
 	// Set computed fields that have defaults.
 	if createdRedis.DockerImage != "" {
@@ -303,9 +309,14 @@ func (r *RedisResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	}
 
 	// Update required and computed fields.
-	// Note: AppNamePrefix is not updated from server - it's user-provided config.
+	// Note: AppNamePrefix is not updated from server - it's user-provided config. After an import it is not in state
+	// yet and is taken from the app name.
 	state.Name = types.StringValue(redis.Name)
 	state.AppName = types.StringValue(redis.AppName)
+	if state.AppNamePrefix.IsNull() || state.AppNamePrefix.IsUnknown() {
+		state.AppNamePrefix = types.StringValue(appNamePrefix(redis.AppName))
+	}
+	state.DatabasePassword = databasePasswordFromAPI(state.DatabasePassword, redis.DatabasePassword)
 	state.EnvironmentID = types.StringValue(redis.EnvironmentID)
 	state.ApplicationStatus = types.StringValue(redis.ApplicationStatus)
 
@@ -387,6 +398,7 @@ func (r *RedisResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	// Update the computed app_name from server.
 	plan.AppName = types.StringValue(updatedRedis.AppName)
 	plan.ApplicationStatus = types.StringValue(updatedRedis.ApplicationStatus)
+	plan.DatabasePassword = databasePasswordFromAPI(plan.DatabasePassword, updatedRedis.DatabasePassword)
 
 	// Update computed fields.
 	if updatedRedis.DockerImage != "" {
@@ -446,4 +458,10 @@ func (r *RedisResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 
 func (r *RedisResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
+
+// ModifyPlan requires database_password when the instance is created. The attribute is optional so that an imported
+// instance (whose generated configuration cannot contain the sensitive value) plans no change.
+func (r *RedisResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	requirePasswordOnCreate(ctx, req, resp, "Redis instance")
 }
