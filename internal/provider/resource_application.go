@@ -288,8 +288,12 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"branch": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Branch to deploy from (GitHub/GitLab/Bitbucket/Gitea).",
-				Default:     stringdefault.StaticString("main"),
+				Description: "Branch to deploy from for GitHub source. When not set, `main` is used on create; Dokploy leaves it empty for non-GitHub sources.",
+				// No schema default: Dokploy stores no branch for docker, git and drop sources, so a
+				// "main" default made every imported non-GitHub application plan a change.
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"owner": schema.StringAttribute{
 				Optional:    true,
@@ -429,8 +433,12 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"docker_context_path": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Docker build context path.",
-				Default:     stringdefault.StaticString("."),
+				Description: "Docker build context path. When not set, `.` is used on create.",
+				// No schema default: Dokploy stores no context path unless one is set, so a "." default
+				// made every imported application plan a change.
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"docker_build_stage": schema.StringAttribute{
 				Optional:    true,
@@ -741,6 +749,9 @@ func (r *ApplicationResource) Create(ctx context.Context, req resource.CreateReq
 
 	// 3. Save build type settings if applicable (non-docker source types)
 	if plan.SourceType.ValueString() != "docker" {
+		if plan.DockerContextPath.IsUnknown() || plan.DockerContextPath.IsNull() {
+			plan.DockerContextPath = types.StringValue(".")
+		}
 		if err := r.saveBuildType(createdApp.ID, &plan); err != nil {
 			resp.Diagnostics.AddError("Error saving build type", err.Error())
 			return
@@ -1159,6 +1170,9 @@ func (r *ApplicationResource) saveSourceProvider(appID string, plan *Application
 		if branch == "" {
 			branch = plan.Branch.ValueString()
 		}
+		if branch == "" {
+			branch = "main"
+		}
 		buildPath := plan.GithubBuildPath.ValueString()
 		if buildPath == "" {
 			buildPath = plan.BuildPath.ValueString()
@@ -1293,6 +1307,13 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	}
 	if app.DockerContextPath != "" {
 		plan.DockerContextPath = types.StringValue(app.DockerContextPath)
+	}
+	// Not configured and not returned by the API: resolve to null so no unknown value is left in state.
+	if plan.Branch.IsUnknown() {
+		plan.Branch = types.StringNull()
+	}
+	if plan.DockerContextPath.IsUnknown() {
+		plan.DockerContextPath = types.StringNull()
 	}
 
 	// GitHub fields - populate both legacy and new field names
