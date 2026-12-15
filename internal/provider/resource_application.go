@@ -497,6 +497,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"env": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
+				Sensitive:   true,
 				Description: "Environment variables in KEY=VALUE format, one per line. Read from Dokploy when not set.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -505,6 +506,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"build_args": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
+				Sensitive:   true,
 				Description: "Build arguments in KEY=VALUE format, one per line. Read from Dokploy when not set.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -573,6 +575,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"preview_env": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
+				Sensitive:   true,
 				Description: "Environment variables for preview deployments. Read from Dokploy when not set.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -581,6 +584,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"preview_build_args": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
+				Sensitive:   true,
 				Description: "Build arguments for preview deployments. Read from Dokploy when not set.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -1401,7 +1405,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.GitlabBranch != "" {
 		plan.GitlabBranch = types.StringValue(app.GitlabBranch)
 	}
-	// Only update build path if plan has a value OR API returns non-default value
+	// Confirm the build path from the API; one the API does not return is resolved to null below
 	if !plan.GitlabBuildPath.IsNull() || (app.GitlabBuildPath != "" && app.GitlabBuildPath != "/") {
 		if app.GitlabBuildPath != "" {
 			plan.GitlabBuildPath = types.StringValue(app.GitlabBuildPath)
@@ -1424,7 +1428,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.BitbucketBranch != "" {
 		plan.BitbucketBranch = types.StringValue(app.BitbucketBranch)
 	}
-	// Only update build path if plan has a value OR API returns non-default value
+	// Confirm the build path from the API; one the API does not return is resolved to null below
 	if !plan.BitbucketBuildPath.IsNull() || (app.BitbucketBuildPath != "" && app.BitbucketBuildPath != "/") {
 		if app.BitbucketBuildPath != "" {
 			plan.BitbucketBuildPath = types.StringValue(app.BitbucketBuildPath)
@@ -1444,7 +1448,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.GiteaBranch != "" {
 		plan.GiteaBranch = types.StringValue(app.GiteaBranch)
 	}
-	// Only update build path if plan has a value OR API returns non-default value
+	// Confirm the build path from the API; one the API does not return is resolved to null below
 	if !plan.GiteaBuildPath.IsNull() || (app.GiteaBuildPath != "" && app.GiteaBuildPath != "/") {
 		if app.GiteaBuildPath != "" {
 			plan.GiteaBuildPath = types.StringValue(app.GiteaBuildPath)
@@ -1461,7 +1465,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.CustomGitSSHKeyId != "" {
 		plan.CustomGitSSHKeyID = types.StringValue(app.CustomGitSSHKeyId)
 	}
-	// Only update build path if plan has a value OR API returns non-default value
+	// Confirm the build path from the API; one the API does not return is resolved to null below
 	if !plan.CustomGitBuildPath.IsNull() || (app.CustomGitBuildPath != "" && app.CustomGitBuildPath != "/") {
 		if app.CustomGitBuildPath != "" {
 			plan.CustomGitBuildPath = types.StringValue(app.CustomGitBuildPath)
