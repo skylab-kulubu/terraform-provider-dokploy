@@ -488,7 +488,7 @@ resource "dokploy_application" "drop_app" {
 - `docker_context_path` (String) Docker build context path. When not set, `.` is used on create.
 - `docker_image` (String) Docker image to use (for source_type 'docker'). Example: 'nginx:alpine'.
 - `dockerfile` (String, Deprecated) Raw Dockerfile content (for 'drop' source type or inline Dockerfile). Deprecated: Dokploy has no field for inline Dockerfile content, so this value is never sent or read. Dokploy's `dockerfile` field is the Dockerfile path; use `dockerfile_path`.
-- `dockerfile_path` (String) Path to the Dockerfile (relative to build path).
+- `dockerfile_path` (String) Path to the Dockerfile (relative to build path). When not set, `./Dockerfile` is used on create.
 - `drop_build_path` (String) Build path for 'drop' source type deployments.
 - `enable_submodules` (Boolean) Enable Git submodules support.
 - `enabled` (Boolean) Whether the application is enabled.
@@ -552,7 +552,7 @@ resource "dokploy_application" "drop_app" {
 - `subtitle` (String) Display subtitle for the application in the UI.
 - `title` (String) Display title for the application in the UI.
 - `traefik_config` (String) Custom Traefik configuration for the application. This allows you to define custom routing rules, middleware, and other Traefik-specific settings.
-- `trigger_type` (String) Trigger type for deployments: 'push' (default) or 'tag'.
+- `trigger_type` (String) Trigger type for deployments: 'push' or 'tag'. When not set, 'push' is used for GitHub source.
 - `update_config_swarm` (String) Update configuration for Docker Swarm mode (JSON format).
 - `username` (String) Username for Docker registry authentication.
 - `watch_paths` (List of String) Paths to watch for changes to trigger deployments.
