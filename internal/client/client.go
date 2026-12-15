@@ -814,7 +814,7 @@ type Application struct {
 	DockerContextPath string `json:"dockerContextPath"`
 	DockerBuildStage  string `json:"dockerBuildStage"`
 	PublishDirectory  string `json:"publishDirectory"`
-	Dockerfile        string `json:"dockerfileContent"` // Raw Dockerfile content for drop source
+	Dockerfile        string `json:"dockerfileContent"` // Not a Dokploy field: always empty (deprecated dockerfile attribute)
 	DropBuildPath     string `json:"dropBuildPath"`     // Build path for "drop" source type
 	HerokuVersion     string `json:"herokuVersion"`
 	RailpackVersion   string `json:"railpackVersion"`
