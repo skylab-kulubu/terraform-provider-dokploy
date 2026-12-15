@@ -240,7 +240,11 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"custom_git_build_path": schema.StringAttribute{
 				Optional:    true,
-				Description: "Build path within the custom Git repository.",
+				Computed:    true,
+				Description: "Build path within the custom Git repository. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"enable_submodules": schema.BoolAttribute{
 				Optional:    true,
@@ -278,7 +282,11 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"github_build_path": schema.StringAttribute{
 				Optional:    true,
-				Description: "Build path within the repository for GitHub source. Alias for 'build_path'.",
+				Computed:    true,
+				Description: "Build path within the repository for GitHub source. Alias for 'build_path'. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			// Legacy field names (kept for backward compatibility)
 			"repository": schema.StringAttribute{
@@ -301,7 +309,11 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"build_path": schema.StringAttribute{
 				Optional:    true,
-				Description: "Build path within the repository for GitHub source. Prefer 'github_build_path' for consistency.",
+				Computed:    true,
+				Description: "Build path within the repository for GitHub source. Prefer 'github_build_path' for consistency. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"github_id": schema.StringAttribute{
 				Optional:    true,
@@ -340,7 +352,11 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"gitlab_build_path": schema.StringAttribute{
 				Optional:    true,
-				Description: "Build path within the GitLab repository.",
+				Computed:    true,
+				Description: "Build path within the GitLab repository. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"gitlab_path_namespace": schema.StringAttribute{
 				Optional:    true,
@@ -366,7 +382,11 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"bitbucket_build_path": schema.StringAttribute{
 				Optional:    true,
-				Description: "Build path within the Bitbucket repository.",
+				Computed:    true,
+				Description: "Build path within the Bitbucket repository. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Gitea provider settings (source_type = "gitea")
@@ -388,7 +408,11 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"gitea_build_path": schema.StringAttribute{
 				Optional:    true,
-				Description: "Build path within the Gitea repository.",
+				Computed:    true,
+				Description: "Build path within the Gitea repository. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Docker provider settings (source_type = "docker")
@@ -402,8 +426,12 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"password": schema.StringAttribute{
 				Optional:    true,
+				Computed:    true,
 				Sensitive:   true,
-				Description: "Password for Docker registry authentication.",
+				Description: "Password for Docker registry authentication. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"registry_url": schema.StringAttribute{
 				Optional:    true,
@@ -449,8 +477,9 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Description: "Publish directory for static builds.",
 			},
 			"dockerfile": schema.StringAttribute{
-				Optional:    true,
-				Description: "Raw Dockerfile content (for 'drop' source type or inline Dockerfile).",
+				Optional:           true,
+				Description:        "Raw Dockerfile content (for 'drop' source type or inline Dockerfile). Deprecated: Dokploy has no field for inline Dockerfile content, so this value is never sent or read. Dokploy's `dockerfile` field is the Dockerfile path; use `dockerfile_path`.",
+				DeprecationMessage: "Dokploy has no field for inline Dockerfile content; this attribute is never sent or read. Use dockerfile_path for the Dockerfile path.",
 			},
 			"drop_build_path": schema.StringAttribute{
 				Optional:    true,
@@ -475,16 +504,28 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			// Environment settings
 			"env": schema.StringAttribute{
 				Optional:    true,
-				Description: "Environment variables in KEY=VALUE format, one per line.",
+				Computed:    true,
+				Description: "Environment variables in KEY=VALUE format, one per line. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"build_args": schema.StringAttribute{
 				Optional:    true,
-				Description: "Build arguments in KEY=VALUE format, one per line.",
+				Computed:    true,
+				Description: "Build arguments in KEY=VALUE format, one per line. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"build_secrets": schema.StringAttribute{
 				Optional:    true,
+				Computed:    true,
 				Sensitive:   true,
-				Description: "Build secrets in KEY=VALUE format, one per line.",
+				Description: "Build secrets in KEY=VALUE format, one per line. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"create_env_file": schema.BoolAttribute{
 				Optional:    true,
@@ -539,16 +580,28 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"preview_env": schema.StringAttribute{
 				Optional:    true,
-				Description: "Environment variables for preview deployments.",
+				Computed:    true,
+				Description: "Environment variables for preview deployments. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"preview_build_args": schema.StringAttribute{
 				Optional:    true,
-				Description: "Build arguments for preview deployments.",
+				Computed:    true,
+				Description: "Build arguments for preview deployments. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"preview_build_secrets": schema.StringAttribute{
 				Optional:    true,
+				Computed:    true,
 				Sensitive:   true,
-				Description: "Build secrets for preview deployments in KEY=VALUE format.",
+				Description: "Build secrets for preview deployments in KEY=VALUE format. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"preview_labels": schema.ListAttribute{
 				Optional:    true,
@@ -1504,6 +1557,23 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	// Application status (computed)
 	plan.ApplicationStatus = types.StringValue(app.ApplicationStatus)
 
+	// Optional and computed attributes that were not configured are unknown in the plan; take them from the API.
+	for _, f := range []struct {
+		v   *types.String
+		api string
+	}{
+		{&plan.Env, app.Env}, {&plan.BuildArgs, app.BuildArgs}, {&plan.BuildSecrets, app.BuildSecrets},
+		{&plan.PreviewEnv, app.PreviewEnv}, {&plan.PreviewBuildArgs, app.PreviewBuildArgs},
+		{&plan.PreviewBuildSecrets, app.PreviewBuildSecrets}, {&plan.Password, app.Password},
+		{&plan.BuildPath, app.BuildPath}, {&plan.GithubBuildPath, app.BuildPath},
+		{&plan.GitlabBuildPath, app.GitlabBuildPath}, {&plan.BitbucketBuildPath, app.BitbucketBuildPath},
+		{&plan.GiteaBuildPath, app.GiteaBuildPath}, {&plan.CustomGitBuildPath, app.CustomGitBuildPath},
+	} {
+		if f.v.IsUnknown() {
+			*f.v = stringFromAPI(types.StringNull(), f.api)
+		}
+	}
+
 	// Docker Swarm fields - convert maps to JSON strings
 	if app.HealthCheckSwarm != nil {
 		if jsonBytes, err := json.Marshal(app.HealthCheckSwarm); err == nil {
@@ -1584,12 +1654,7 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	if app.CustomGitSSHKeyId != "" {
 		state.CustomGitSSHKeyID = types.StringValue(app.CustomGitSSHKeyId)
 	}
-	// Only update build path if state has a value OR API returns non-default value
-	if !state.CustomGitBuildPath.IsNull() || (app.CustomGitBuildPath != "" && app.CustomGitBuildPath != "/") {
-		if app.CustomGitBuildPath != "" {
-			state.CustomGitBuildPath = types.StringValue(app.CustomGitBuildPath)
-		}
-	}
+	state.CustomGitBuildPath = stringFromAPI(state.CustomGitBuildPath, app.CustomGitBuildPath)
 	state.EnableSubmodules = types.BoolValue(app.EnableSubmodules)
 	state.CleanCache = types.BoolValue(app.CleanCache)
 	// Populate WatchPaths from the API response. Guard on len > 0 so that an
@@ -1614,13 +1679,8 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 		state.Owner = types.StringValue(app.Owner)
 		state.GithubOwner = types.StringValue(app.Owner)
 	}
-	// Only update build path if state has a value OR API returns non-default value
-	if !state.BuildPath.IsNull() || !state.GithubBuildPath.IsNull() || (app.BuildPath != "" && app.BuildPath != "/") {
-		if app.BuildPath != "" {
-			state.BuildPath = types.StringValue(app.BuildPath)
-			state.GithubBuildPath = types.StringValue(app.BuildPath)
-		}
-	}
+	state.BuildPath = stringFromAPI(state.BuildPath, app.BuildPath)
+	state.GithubBuildPath = stringFromAPI(state.GithubBuildPath, app.BuildPath)
 	if app.GithubId != "" {
 		state.GithubId = types.StringValue(app.GithubId)
 	}
@@ -1644,12 +1704,7 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	if app.GitlabBranch != "" {
 		state.GitlabBranch = types.StringValue(app.GitlabBranch)
 	}
-	// Only update build path if state has a value OR API returns non-default value
-	if !state.GitlabBuildPath.IsNull() || (app.GitlabBuildPath != "" && app.GitlabBuildPath != "/") {
-		if app.GitlabBuildPath != "" {
-			state.GitlabBuildPath = types.StringValue(app.GitlabBuildPath)
-		}
-	}
+	state.GitlabBuildPath = stringFromAPI(state.GitlabBuildPath, app.GitlabBuildPath)
 	if app.GitlabPathNamespace != "" {
 		state.GitlabPathNamespace = types.StringValue(app.GitlabPathNamespace)
 	}
@@ -1667,12 +1722,7 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	if app.BitbucketBranch != "" {
 		state.BitbucketBranch = types.StringValue(app.BitbucketBranch)
 	}
-	// Only update build path if state has a value OR API returns non-default value
-	if !state.BitbucketBuildPath.IsNull() || (app.BitbucketBuildPath != "" && app.BitbucketBuildPath != "/") {
-		if app.BitbucketBuildPath != "" {
-			state.BitbucketBuildPath = types.StringValue(app.BitbucketBuildPath)
-		}
-	}
+	state.BitbucketBuildPath = stringFromAPI(state.BitbucketBuildPath, app.BitbucketBuildPath)
 
 	// Gitea provider fields
 	if app.GiteaId != "" {
@@ -1687,12 +1737,7 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	if app.GiteaBranch != "" {
 		state.GiteaBranch = types.StringValue(app.GiteaBranch)
 	}
-	// Only update build path if state has a value OR API returns non-default value
-	if !state.GiteaBuildPath.IsNull() || (app.GiteaBuildPath != "" && app.GiteaBuildPath != "/") {
-		if app.GiteaBuildPath != "" {
-			state.GiteaBuildPath = types.StringValue(app.GiteaBuildPath)
-		}
-	}
+	state.GiteaBuildPath = stringFromAPI(state.GiteaBuildPath, app.GiteaBuildPath)
 
 	// Docker provider fields
 	if app.DockerImage != "" {
@@ -1701,6 +1746,7 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	if app.Username != "" {
 		state.Username = types.StringValue(app.Username)
 	}
+	state.Password = stringFromAPI(state.Password, app.Password)
 	if app.RegistryUrl != "" {
 		state.RegistryUrl = types.StringValue(app.RegistryUrl)
 	}
@@ -1729,17 +1775,11 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	state.RailpackVersion = types.StringValue(app.RailpackVersion)
 	state.IsStaticSpa = types.BoolValue(app.IsStaticSpa)
 
-	// Environment fields - only update if they were set in config
-	if !state.Env.IsNull() {
-		if app.Env != "" {
-			state.Env = types.StringValue(app.Env)
-		}
-	}
-	if !state.BuildArgs.IsNull() {
-		if app.BuildArgs != "" {
-			state.BuildArgs = types.StringValue(app.BuildArgs)
-		}
-	}
+	// Environment fields are optional and computed: read them even when they are not configured, so an
+	// imported application carries its environment into state and the generated configuration.
+	state.Env = stringFromAPI(state.Env, app.Env)
+	state.BuildArgs = stringFromAPI(state.BuildArgs, app.BuildArgs)
+	state.BuildSecrets = stringFromAPI(state.BuildSecrets, app.BuildSecrets)
 	state.CreateEnvFile = types.BoolValue(app.CreateEnvFile)
 
 	// Runtime configuration
@@ -1776,12 +1816,8 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 
 	// Preview deployments - always set computed fields
 	state.IsPreviewDeploymentsActive = types.BoolValue(app.IsPreviewDeploymentsActive)
-	if app.PreviewEnv != "" {
-		state.PreviewEnv = types.StringValue(app.PreviewEnv)
-	}
-	if app.PreviewBuildArgs != "" {
-		state.PreviewBuildArgs = types.StringValue(app.PreviewBuildArgs)
-	}
+	state.PreviewEnv = stringFromAPI(state.PreviewEnv, app.PreviewEnv)
+	state.PreviewBuildArgs = stringFromAPI(state.PreviewBuildArgs, app.PreviewBuildArgs)
 	if app.PreviewWildcard != "" {
 		state.PreviewWildcard = types.StringValue(app.PreviewWildcard)
 	}
@@ -1824,9 +1860,7 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	}
 
 	// New fields: Preview
-	if app.PreviewBuildSecrets != "" {
-		state.PreviewBuildSecrets = types.StringValue(app.PreviewBuildSecrets)
-	}
+	state.PreviewBuildSecrets = stringFromAPI(state.PreviewBuildSecrets, app.PreviewBuildSecrets)
 	if app.PreviewCustomCertResolver != "" {
 		state.PreviewCustomCertResolver = types.StringValue(app.PreviewCustomCertResolver)
 	}
@@ -1892,4 +1926,17 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 			state.EndpointSpecSwarm = types.StringValue(string(jsonBytes))
 		}
 	}
+}
+
+// stringFromAPI is the state value for an attribute that Read always takes from the API. An empty API value is null,
+// except when the prior value was an explicit empty string, which is kept so a configured "" does not plan a change on
+// every refresh.
+func stringFromAPI(prior types.String, api string) types.String {
+	if api != "" {
+		return types.StringValue(api)
+	}
+	if !prior.IsNull() && !prior.IsUnknown() && prior.ValueString() == "" {
+		return prior
+	}
+	return types.StringNull()
 }
