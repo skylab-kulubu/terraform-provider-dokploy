@@ -9,6 +9,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -37,6 +39,15 @@ type DomainResourceModel struct {
 	CertificateType   types.String `tfsdk:"certificate_type"`
 	GenerateTraefikMe types.Bool   `tfsdk:"generate_traefik_me"`
 	RedeployOnUpdate  types.Bool   `tfsdk:"redeploy_on_update"`
+
+	DomainType         types.String `tfsdk:"domain_type"`
+	Enabled            types.Bool   `tfsdk:"enabled"`
+	InternalPath       types.String `tfsdk:"internal_path"`
+	StripPath          types.Bool   `tfsdk:"strip_path"`
+	Middlewares        types.List   `tfsdk:"middlewares"`
+	ForwardAuthEnabled types.Bool   `tfsdk:"forward_auth_enabled"`
+	CustomEntrypoint   types.String `tfsdk:"custom_entrypoint"`
+	CustomCertResolver types.String `tfsdk:"custom_cert_resolver"`
 }
 
 func (r *DomainResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -101,6 +112,70 @@ func (r *DomainResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"redeploy_on_update": schema.BoolAttribute{
 				Optional:    true,
 				Description: "If true, triggers a redeploy of the associated application or compose stack when the domain is created or updated.",
+			},
+			"domain_type": schema.StringAttribute{
+				Computed:    true,
+				Description: "What the domain belongs to: application, compose or preview.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"enabled": schema.BoolAttribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "Whether Traefik routes the domain. Read from Dokploy when not set; a new domain is enabled.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"internal_path": schema.StringAttribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "Path the application receives requests on, starting with '/'. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"strip_path": schema.BoolAttribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "Remove path from the request before it reaches the application. Needs a path other than '/'. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"middlewares": schema.ListAttribute{
+				Optional:    true,
+				Computed:    true,
+				ElementType: types.StringType,
+				Description: "Traefik middlewares of the domain's router, in order. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"forward_auth_enabled": schema.BoolAttribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "Protect the domain with Dokploy's forward authentication. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"custom_entrypoint": schema.StringAttribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "Traefik entrypoint to use instead of the default ones. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"custom_cert_resolver": schema.StringAttribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "Traefik certificate resolver for certificate_type 'custom'. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 		},
 	}
@@ -185,6 +260,11 @@ func (r *DomainResource) Create(ctx context.Context, req resource.CreateRequest,
 		CertificateType: plan.CertificateType.ValueString(),
 	}
 
+	resp.Diagnostics.Append(domainSettingsFromPlan(ctx, plan, &domain)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	createdDomain, err := r.client.CreateDomain(domain)
 	if err != nil {
 		resp.Diagnostics.AddError("Error creating domain", err.Error())
@@ -194,6 +274,19 @@ func (r *DomainResource) Create(ctx context.Context, req resource.CreateRequest,
 	plan.ID = types.StringValue(createdDomain.ID)
 	plan.ServiceName = types.StringValue(createdDomain.ServiceName)
 	plan.CertificateType = types.StringValue(createdDomain.CertificateType)
+	resolveUnknownDomainSettings(&plan, *createdDomain)
+
+	// domain.create has no enabled field: a domain that should start disabled is updated right away.
+	if domain.Enabled != nil && !*domain.Enabled {
+		// Save the new domain first, so a failed update leaves it in state instead of orphaning it.
+		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+		domain.ID = createdDomain.ID
+		domain.CertificateType = createdDomain.CertificateType
+		if _, err := r.client.UpdateDomain(domain); err != nil {
+			resp.Diagnostics.AddError("Error disabling the new domain", err.Error())
+			return
+		}
+	}
 
 	// Trigger Redeploy if requested
 	if !plan.RedeployOnUpdate.IsNull() && plan.RedeployOnUpdate.ValueBool() {
@@ -242,6 +335,7 @@ func (r *DomainResource) Read(ctx context.Context, req resource.ReadRequest, res
 			state.HTTPS = types.BoolValue(d.HTTPS)
 			state.ServiceName = types.StringValue(d.ServiceName)
 			state.CertificateType = types.StringValue(d.CertificateType)
+			readDomainSettings(&state, d)
 			if d.ApplicationID != "" {
 				state.ApplicationID = types.StringValue(d.ApplicationID)
 			}
@@ -282,6 +376,11 @@ func (r *DomainResource) Update(ctx context.Context, req resource.UpdateRequest,
 		CertificateType: plan.CertificateType.ValueString(),
 	}
 
+	resp.Diagnostics.Append(domainSettingsFromPlan(ctx, plan, &domain)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	updatedDomain, err := r.client.UpdateDomain(domain)
 	if err != nil {
 		resp.Diagnostics.AddError("Error updating domain", err.Error())
@@ -294,6 +393,7 @@ func (r *DomainResource) Update(ctx context.Context, req resource.UpdateRequest,
 	plan.HTTPS = types.BoolValue(updatedDomain.HTTPS)
 	plan.ServiceName = types.StringValue(updatedDomain.ServiceName)
 	plan.CertificateType = types.StringValue(updatedDomain.CertificateType)
+	resolveUnknownDomainSettings(&plan, *updatedDomain)
 
 	// Trigger Redeploy if requested
 	if !plan.RedeployOnUpdate.IsNull() && plan.RedeployOnUpdate.ValueBool() {
