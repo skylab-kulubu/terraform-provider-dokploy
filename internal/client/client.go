@@ -3990,6 +3990,8 @@ type Postgres struct {
 	ApplicationStatus string `json:"applicationStatus"`
 	Replicas          int    `json:"replicas"`
 	ServerID          string `json:"serverId"`
+
+	DatabaseSettings
 }
 
 // CreatePostgres creates a new PostgreSQL database instance.
@@ -4091,6 +4093,8 @@ func (c *DokployClient) UpdatePostgres(postgres Postgres) (*Postgres, error) {
 	if postgres.Replicas > 0 {
 		payload["replicas"] = postgres.Replicas
 	}
+
+	postgres.addTo(payload)
 
 	resp, err := c.doRequest("POST", "postgres.update", payload)
 	if err != nil {
@@ -4600,6 +4604,8 @@ type Redis struct {
 	ApplicationStatus string `json:"applicationStatus"`
 	Replicas          int    `json:"replicas"`
 	ServerID          string `json:"serverId"`
+
+	DatabaseSettings
 }
 
 // CreateRedis creates a new Redis database instance.
@@ -4698,6 +4704,8 @@ func (c *DokployClient) UpdateRedis(redis Redis) (*Redis, error) {
 	if redis.Replicas > 0 {
 		payload["replicas"] = redis.Replicas
 	}
+
+	redis.addTo(payload)
 
 	resp, err := c.doRequest("POST", "redis.update", payload)
 	if err != nil {

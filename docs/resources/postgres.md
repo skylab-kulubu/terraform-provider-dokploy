@@ -26,17 +26,31 @@ Manages a PostgreSQL database instance in Dokploy.
 
 ### Optional
 
+- `args` (List of String) Arguments of the container command. Read from Dokploy when not set.
 - `command` (String) Custom command to run in the container.
 - `cpu_limit` (String) CPU limit for the container.
 - `cpu_reservation` (String) CPU reservation for the container.
 - `description` (String) Description of the PostgreSQL instance.
+- `detach_dokploy_network` (Boolean) Do not attach the instance to the default dokploy-network on deploy. Read from Dokploy when not set.
 - `docker_image` (String) Docker image to use (defaults to postgres:15).
+- `endpoint_spec_swarm` (String) Endpoint specification for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
 - `env` (String) Environment variables for the container.
 - `external_port` (Number) External port to expose the PostgreSQL instance.
+- `health_check_swarm` (String) Health check for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
+- `labels_swarm` (String) Service labels for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
 - `memory_limit` (String) Memory limit for the container.
 - `memory_reservation` (String) Memory reservation for the container.
+- `mode_swarm` (String) Service mode for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
+- `network_ids` (List of String) IDs of Dokploy networks (Networks page) the instance joins on deploy. Read from Dokploy when not set.
+- `network_swarm` (String) Networks for Docker Swarm as a JSON array. While set, Dokploy ignores network_ids and detach_dokploy_network. jsonencode(null) clears it. Read from Dokploy when not set.
+- `placement_swarm` (String) Placement constraints for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
 - `replicas` (Number) Number of replicas for the PostgreSQL instance.
+- `restart_policy_swarm` (String) Restart policy for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
+- `rollback_config_swarm` (String) Rollback configuration for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
 - `server_id` (String) ID of the server to deploy the PostgreSQL instance on.
+- `stop_grace_period_swarm` (Number) Stop grace period in nanoseconds for Docker Swarm. Read from Dokploy when not set.
+- `ulimits_swarm` (String) Ulimits for Docker Swarm as a JSON array. jsonencode(null) clears it. Read from Dokploy when not set.
+- `update_config_swarm` (String) Update configuration for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
 
 ### Read-Only
 
