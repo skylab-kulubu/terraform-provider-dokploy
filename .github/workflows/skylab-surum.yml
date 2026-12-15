@@ -1,0 +1,81 @@
+name: SKY LAB sürümü
+
+# skylab dalından sağlayıcının bir sürümünü yayımlar: testleri (sahte Dokploy ile içe aktarma turu dahil) koşar,
+# ikiliyi bir kez derler (linux_amd64, linux_arm64, darwin_arm64; -trimpath, CGO kapalı), OpenTofu'nun yerel aynasının
+# beklediği zip'leri, SHA256SUMS listesini ve manifest dosyasını üretir, bunlar için GitHub artifact attestation ile
+# kaynak kanıtı imzalar (Sigstore, anahtarsız) ve vX.Y.Z-skylab.N etiketli bir GitHub Release'e koyar. Aynı sürüm
+# ikinci kez derlenmez: etiket varsa iş durur. Doğrulama (her zip ve SHA256SUMS için):
+#   gh attestation verify <dosya> --repo skylab-kulubu/terraform-provider-dokploy \
+#     --signer-workflow skylab-kulubu/terraform-provider-dokploy/.github/workflows/skylab-surum.yml \
+#     --source-ref refs/heads/skylab --deny-self-hosted-runners
+#   sha256sum -c terraform-provider-dokploy_<sürüm>_SHA256SUMS --ignore-missing
+on:
+  workflow_dispatch:
+    inputs:
+      surum:
+        description: "Sürüm (vX.Y.Z-skylab.N)"
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: skylab-surum
+  cancel-in-progress: false
+
+jobs:
+  surum:
+    if: github.ref == 'refs/heads/skylab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Sürüm adı ve etiket
+        env:
+          SURUM: ${{ inputs.surum }}
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ $SURUM =~ ^v[0-9]+\.[0-9]+\.[0-9]+-skylab\.[0-9]+$ ]] || { echo "sürüm vX.Y.Z-skylab.N biçiminde değil" >&2; exit 1; }
+          if gh api "repos/$R/git/ref/tags/$SURUM" >/dev/null 2>&1; then
+            echo "$SURUM etiketi zaten var: aynı sürüm ikinci kez derlenmez" >&2
+            exit 1
+          fi
+
+      - name: Testler
+        run: .github/skylab/test.sh
+
+      - name: Derle
+        env:
+          SURUM: ${{ inputs.surum }}
+        run: .github/skylab/derle.sh "$SURUM" dist
+
+      - name: Kaynak kanıtı (artifact attestation)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/terraform-provider-dokploy_*
+
+      - name: GitHub Release
+        env:
+          SURUM: ${{ inputs.surum }}
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          printf 'terraform-provider-dokploy %s. Kaynak: skylab dalı %s. Dosyalar bu koşuda bir kez derlendi; kaynak kanıtı GitHub artifact attestation.\n' \
+            "$SURUM" "$GITHUB_SHA" > not.md
+          gh release create "$SURUM" --repo "$R" --target "$GITHUB_SHA" --title "terraform-provider-dokploy $SURUM" \
+            --notes-file not.md dist/terraform-provider-dokploy_*
