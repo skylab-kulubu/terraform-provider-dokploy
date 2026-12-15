@@ -31,16 +31,24 @@ resource "dokploy_domain" "myapp" {
 - `application_id` (String)
 - `certificate_type` (String) Certificate type: 'none', 'letsencrypt'. Defaults to 'letsencrypt' when https is true.
 - `compose_id` (String)
+- `custom_cert_resolver` (String) Traefik certificate resolver for certificate_type 'custom'. Read from Dokploy when not set.
+- `custom_entrypoint` (String) Traefik entrypoint to use instead of the default ones. Read from Dokploy when not set.
+- `enabled` (Boolean) Whether Traefik routes the domain. Read from Dokploy when not set; a new domain is enabled.
+- `forward_auth_enabled` (Boolean) Protect the domain with Dokploy's forward authentication. Read from Dokploy when not set.
 - `generate_traefik_me` (Boolean) If true, generates a traefik.me domain for the application.
 - `host` (String)
 - `https` (Boolean) Enable HTTPS for the domain.
+- `internal_path` (String) Path the application receives requests on, starting with '/'. Read from Dokploy when not set.
+- `middlewares` (List of String) Traefik middlewares of the domain's router, in order. Read from Dokploy when not set.
 - `path` (String)
 - `port` (Number)
 - `redeploy_on_update` (Boolean) If true, triggers a redeploy of the associated application or compose stack when the domain is created or updated.
 - `service_name` (String)
+- `strip_path` (Boolean) Remove path from the request before it reaches the application. Needs a path other than '/'. Read from Dokploy when not set.
 
 ### Read-Only
 
+- `domain_type` (String) What the domain belongs to: application, compose or preview.
 - `id` (String) The ID of this resource.
 
 ## Import

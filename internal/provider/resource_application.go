@@ -334,11 +334,15 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"trigger_type": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Trigger type for deployments: 'push' (default) or 'tag'.",
+				Description: "Trigger type for deployments: 'push' or 'tag'. When not set, 'push' is used for GitHub source.",
 				Validators: []validator.String{
 					stringvalidator.OneOf("push", "tag"),
 				},
-				Default: stringdefault.StaticString("push"),
+				// No schema default: the column is nullable in Dokploy, and a default plans a change on an imported
+				// application that has no value.
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// GitLab provider settings (source_type = "gitlab")
@@ -467,8 +471,11 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"dockerfile_path": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Path to the Dockerfile (relative to build path).",
-				Default:     stringdefault.StaticString("./Dockerfile"),
+				Description: "Path to the Dockerfile (relative to build path). When not set, `./Dockerfile` is used on create.",
+				// No schema default: the column is nullable in Dokploy (see trigger_type).
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"docker_context_path": schema.StringAttribute{
 				Optional:    true,
@@ -517,6 +524,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"env": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
+				Sensitive:   true,
 				Description: "Environment variables in KEY=VALUE format, one per line. Read from Dokploy when not set.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -525,6 +533,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"build_args": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
+				Sensitive:   true,
 				Description: "Build arguments in KEY=VALUE format, one per line. Read from Dokploy when not set.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -593,6 +602,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"preview_env": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
+				Sensitive:   true,
 				Description: "Environment variables for preview deployments. Read from Dokploy when not set.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -601,6 +611,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"preview_build_args": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
+				Sensitive:   true,
 				Description: "Build arguments for preview deployments. Read from Dokploy when not set.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -856,6 +867,9 @@ func (r *ApplicationResource) Create(ctx context.Context, req resource.CreateReq
 	if plan.SourceType.ValueString() != "docker" {
 		if plan.DockerContextPath.IsUnknown() || plan.DockerContextPath.IsNull() {
 			plan.DockerContextPath = types.StringValue(".")
+		}
+		if plan.DockerfilePath.IsUnknown() || plan.DockerfilePath.IsNull() {
+			plan.DockerfilePath = types.StringValue("./Dockerfile")
 		}
 		if err := r.saveBuildType(createdApp.ID, &plan); err != nil {
 			resp.Diagnostics.AddError("Error saving build type", err.Error())
@@ -1291,6 +1305,10 @@ func (r *ApplicationResource) saveSourceProvider(appID string, plan *Application
 		if branch == "" {
 			branch = "main"
 		}
+		triggerType := plan.TriggerType.ValueString()
+		if triggerType == "" {
+			triggerType = "push"
+		}
 		buildPath := plan.GithubBuildPath.ValueString()
 		if buildPath == "" {
 			buildPath = plan.BuildPath.ValueString()
@@ -1303,7 +1321,7 @@ func (r *ApplicationResource) saveSourceProvider(appID string, plan *Application
 			BuildPath:        buildPath,
 			GithubId:         plan.GithubId.ValueString(),
 			EnableSubmodules: plan.EnableSubmodules.ValueBool(),
-			TriggerType:      plan.TriggerType.ValueString(),
+			TriggerType:      triggerType,
 		}
 		return r.client.SaveGithubProvider(input)
 
@@ -1448,6 +1466,9 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if plan.DockerContextPath.IsUnknown() {
 		plan.DockerContextPath = types.StringNull()
 	}
+	if plan.DockerfilePath.IsUnknown() {
+		plan.DockerfilePath = types.StringNull()
+	}
 
 	// GitHub fields - populate both legacy and new field names
 	if app.Repository != "" {
@@ -1482,8 +1503,11 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if plan.GithubId.IsUnknown() && app.GithubId != "" {
 		plan.GithubId = types.StringValue(app.GithubId)
 	}
-	if plan.TriggerType.IsUnknown() && app.TriggerType != "" {
-		plan.TriggerType = types.StringValue(app.TriggerType)
+	if plan.TriggerType.IsUnknown() {
+		plan.TriggerType = types.StringNull()
+		if app.TriggerType != "" {
+			plan.TriggerType = types.StringValue(app.TriggerType)
+		}
 	}
 
 	// GitLab fields
@@ -1502,7 +1526,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.GitlabBranch != "" {
 		plan.GitlabBranch = types.StringValue(app.GitlabBranch)
 	}
-	// Only update build path if plan has a value OR API returns non-default value
+	// Confirm the build path from the API; one the API does not return is resolved to null below
 	if !plan.GitlabBuildPath.IsNull() || (app.GitlabBuildPath != "" && app.GitlabBuildPath != "/") {
 		if app.GitlabBuildPath != "" {
 			plan.GitlabBuildPath = types.StringValue(app.GitlabBuildPath)
@@ -1525,7 +1549,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.BitbucketBranch != "" {
 		plan.BitbucketBranch = types.StringValue(app.BitbucketBranch)
 	}
-	// Only update build path if plan has a value OR API returns non-default value
+	// Confirm the build path from the API; one the API does not return is resolved to null below
 	if !plan.BitbucketBuildPath.IsNull() || (app.BitbucketBuildPath != "" && app.BitbucketBuildPath != "/") {
 		if app.BitbucketBuildPath != "" {
 			plan.BitbucketBuildPath = types.StringValue(app.BitbucketBuildPath)
@@ -1545,7 +1569,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.GiteaBranch != "" {
 		plan.GiteaBranch = types.StringValue(app.GiteaBranch)
 	}
-	// Only update build path if plan has a value OR API returns non-default value
+	// Confirm the build path from the API; one the API does not return is resolved to null below
 	if !plan.GiteaBuildPath.IsNull() || (app.GiteaBuildPath != "" && app.GiteaBuildPath != "/") {
 		if app.GiteaBuildPath != "" {
 			plan.GiteaBuildPath = types.StringValue(app.GiteaBuildPath)
@@ -1562,7 +1586,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.CustomGitSSHKeyId != "" {
 		plan.CustomGitSSHKeyID = types.StringValue(app.CustomGitSSHKeyId)
 	}
-	// Only update build path if plan has a value OR API returns non-default value
+	// Confirm the build path from the API; one the API does not return is resolved to null below
 	if !plan.CustomGitBuildPath.IsNull() || (app.CustomGitBuildPath != "" && app.CustomGitBuildPath != "/") {
 		if app.CustomGitBuildPath != "" {
 			plan.CustomGitBuildPath = types.StringValue(app.CustomGitBuildPath)

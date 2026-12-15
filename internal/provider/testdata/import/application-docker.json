@@ -69,7 +69,13 @@
   "dockerBuildStage": null,
   "dropBuildPath": null,
   "healthCheckSwarm": {
-    "Test": ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/health"],
+    "Test": [
+      "CMD",
+      "wget",
+      "-q",
+      "--spider",
+      "http://127.0.0.1:3000/health"
+    ],
     "Interval": 30000000000,
     "Timeout": 5000000000,
     "StartPeriod": 20000000000,
@@ -77,8 +83,16 @@
   },
   "restartPolicySwarm": null,
   "placementSwarm": null,
-  "updateConfigSwarm": {"Parallelism": 1, "Delay": 10000000000, "FailureAction": "rollback", "Order": "start-first"},
-  "rollbackConfigSwarm": {"Parallelism": 1, "Order": "start-first"},
+  "updateConfigSwarm": {
+    "Parallelism": 1,
+    "Delay": 10000000000,
+    "FailureAction": "rollback",
+    "Order": "start-first"
+  },
+  "rollbackConfigSwarm": {
+    "Parallelism": 1,
+    "Order": "start-first"
+  },
   "modeSwarm": null,
   "labelsSwarm": null,
   "networkSwarm": null,
@@ -104,7 +118,9 @@
   "serverId": null,
   "buildServerId": null,
   "buildRegistryId": null,
-  "networkIds": ["net-1"],
+  "networkIds": [
+    "net-1"
+  ],
   "detachDokployNetwork": true,
   "environment": {
     "environmentId": "env-1",
@@ -114,7 +130,14 @@
     "env": "",
     "isDefault": true,
     "projectId": "proj-1",
-    "project": {"projectId": "proj-1", "name": "Example", "description": null, "createdAt": "2026-01-01T00:00:00.000Z", "organizationId": "org-1", "env": ""}
+    "project": {
+      "projectId": "proj-1",
+      "name": "Example",
+      "description": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "organizationId": "org-1",
+      "env": ""
+    }
   },
   "domains": [
     {
@@ -122,18 +145,47 @@
       "host": "web.example.com",
       "https": true,
       "port": 3000,
-      "path": "/",
+      "path": "/v1",
       "serviceName": null,
       "domainType": "application",
       "uniqueConfigKey": 1,
       "createdAt": "2026-03-01T10:00:00.000Z",
       "composeId": null,
+      "customCertResolver": "dns",
+      "applicationId": "app-docker",
+      "previewDeploymentId": null,
+      "certificateType": "custom",
+      "internalPath": "/api",
+      "stripPath": true,
+      "customEntrypoint": "internal",
+      "middlewares": [
+        "auth@file",
+        "limit@file"
+      ],
+      "forwardAuthEnabled": true,
+      "enabled": true
+    },
+    {
+      "domainId": "dom-2",
+      "host": "old.example.com",
+      "https": false,
+      "port": 3000,
+      "path": "/",
+      "serviceName": null,
+      "domainType": "application",
+      "uniqueConfigKey": 2,
+      "createdAt": "2026-03-01T10:00:00.000Z",
+      "composeId": null,
       "customCertResolver": null,
       "applicationId": "app-docker",
       "previewDeploymentId": null,
-      "certificateType": "letsencrypt",
+      "certificateType": "none",
       "internalPath": "/",
-      "stripPath": false
+      "stripPath": false,
+      "customEntrypoint": null,
+      "middlewares": [],
+      "forwardAuthEnabled": false,
+      "enabled": false
     }
   ],
   "deployments": [],
@@ -150,6 +202,7 @@
       "applicationId": "app-docker",
       "postgresId": null,
       "mariadbId": null,
+      "libsqlId": null,
       "mongoId": null,
       "mysqlId": null,
       "redisId": null,
@@ -167,6 +220,7 @@
       "applicationId": "app-docker",
       "postgresId": null,
       "mariadbId": null,
+      "libsqlId": null,
       "mongoId": null,
       "mysqlId": null,
       "redisId": null,

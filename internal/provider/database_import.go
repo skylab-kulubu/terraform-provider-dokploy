@@ -21,6 +21,12 @@ func appNamePrefix(appName string) string {
 	return appName
 }
 
+// prefixFitsAppName reports whether an existing app name can have been built from prefix: the name itself, or the prefix
+// and Dokploy's suffix. Moving between two such prefixes changes nothing in Dokploy.
+func prefixFitsAppName(prefix, appName string) bool {
+	return prefix != "" && (prefix == appName || prefix == appNamePrefix(appName))
+}
+
 // databasePasswordFromAPI is the state value for database_password: the API value when it returns one. Otherwise a
 // known value (configured, or from the prior state) is kept and an unknown one becomes null.
 func databasePasswordFromAPI(current types.String, api string) types.String {

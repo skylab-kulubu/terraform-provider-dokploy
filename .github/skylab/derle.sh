@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sağlayıcının sürüm dosyalarını üretir: her platform için OpenTofu'nun yerel aynasının beklediği zip
-# (terraform-provider-dokploy_<sürüm>_<platform>.zip, içinde terraform-provider-dokploy_v<sürüm>), manifest ve
-# SHA256SUMS. Zip içindeki dosya zamanı son commit'in zamanıdır; aynı kaynak ve Go sürümü aynı baytları verir.
+# (terraform-provider-dokploy_<sürüm>_<platform>.zip, içinde terraform-provider-dokploy_v<sürüm> ve LICENSE; Apache-2.0
+# ikiliyle birlikte lisans metnini de ister), manifest ve SHA256SUMS. Zip içindeki dosya zamanı son commit'in zamanıdır; aynı kaynak ve Go sürümü aynı baytları verir.
 # Kullanım (Linux, GNU araçları; CI'da skylab-surum.yml): .github/skylab/derle.sh vX.Y.Z-skylab.N <çıktı dizini>
 set -euo pipefail
 export LC_ALL=C
@@ -15,8 +15,10 @@ for p in linux_amd64 linux_arm64 darwin_arm64; do
   d=$(mktemp -d)
   CGO_ENABLED=0 GOOS=${p%_*} GOARCH=${p#*_} go build -trimpath -ldflags "-s -w -X main.version=$surum" \
     -o "$d/${ad}_v$surum" .
-  touch -d "@$zaman" "$d/${ad}_v$surum"
-  (cd "$d" && TZ=UTC zip -X -q "$cikti/${ad}_${surum}_$p.zip" "${ad}_v$surum")
+  cp LICENSE "$d/LICENSE"
+  chmod 0644 "$d/LICENSE"
+  touch -d "@$zaman" "$d/${ad}_v$surum" "$d/LICENSE"
+  (cd "$d" && TZ=UTC zip -X -q "$cikti/${ad}_${surum}_$p.zip" "${ad}_v$surum" LICENSE)
   rm -rf "$d"
 done
 cp terraform-registry-manifest.json "$cikti/${ad}_${surum}_manifest.json"

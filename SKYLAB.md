@@ -6,8 +6,9 @@ olan uygulamaların içe aktarılması (import) değişiklik planlamamalı; ası
 
 - `main`: asıl projenin `main` dalının aynısı; burada değişiklik yapılmaz.
 - Düzeltme dalları (`fix/…`, `feat/…`, `test/…`): her biri asıl projeye ayrı bir PR olarak önerilir.
-- `skylab`: asıl projenin `main`'i ile bütün düzeltme dallarının birleşimi ve bu dalın kendi test ve sürüm iş akışları
-  (`.github/workflows/skylab-*.yml`, `.github/skylab/`). Sürümler yalnız bu daldan çıkar.
+- `skylab` (varsayılan dal): asıl projenin `main`'i ile bütün düzeltme dallarının birleşimi ve bu dalın kendi test ve
+  sürüm iş akışları (`.github/workflows/skylab-*.yml`, `.github/skylab/`). Değişiklik yalnız PR ile girer; düzeltme
+  dalları ve asıl projenin yenilikleri geçmişleriyle (merge commit) alınır. Sürümler yalnız bu daldan çıkar.
 
 Düzeltmeler asıl projeye girdikçe ilgili dal buradan kalkar; hepsi girdiğinde kullanım asıl projenin sürümüne döner.
 
