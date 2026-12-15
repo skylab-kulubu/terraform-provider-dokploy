@@ -25,5 +25,16 @@ if [[ -z ${TOFU:-} ]]; then
 fi
 "$TOFU" version
 
-# İçe aktarma turu: OpenTofu varsayılan sağlayıcı adresini registry.opentofu.org altında arar.
-TF_ACC_TERRAFORM_PATH=$TOFU TF_ACC_PROVIDER_HOST=registry.opentofu.org go test -count=1 ./...
+# İçe aktarma turu: OpenTofu varsayılan sağlayıcı adresini registry.opentofu.org altında arar. Tur testleri OpenTofu
+# bulunamazsa kendini atlar ve go test yine yeşil biter; bu yüzden kaynakta yazılı her tur testinin gerçekten geçtiği
+# ayrıca sayılır.
+cikti=$(mktemp)
+trap 'rm -f "$cikti"; rm -rf "${gecici:-}"' EXIT
+TF_ACC_TERRAFORM_PATH=$TOFU TF_ACC_PROVIDER_HOST=registry.opentofu.org go test -count=1 -v ./... 2>&1 | tee "$cikti"
+beklenen=$(grep -hoE '^func TestImportRoundTrip[A-Za-z0-9]+' internal/provider/import_zero_diff_test.go | cut -d' ' -f2 | sort)
+gecen=$(sed -nE 's/^--- PASS: (TestImportRoundTrip[A-Za-z0-9]+) .*/\1/p' "$cikti" | sort)
+if [[ $(grep -c . <<<"$beklenen") -lt 7 || $beklenen != "$gecen" ]]; then
+  printf 'içe aktarma turu eksik koştu\nbeklenen:\n%s\ngeçen:\n%s\n' "$beklenen" "$gecen" >&2
+  exit 1
+fi
+printf 'içe aktarma turu: %d testin hepsi geçti\n' "$(grep -c . <<<"$gecen")"

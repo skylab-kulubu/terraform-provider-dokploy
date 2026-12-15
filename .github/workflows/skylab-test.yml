@@ -33,3 +33,15 @@ jobs:
 
       - name: Testler
         run: .github/skylab/test.sh
+
+      # Sürüm betiği yayından önce de koşsun: dosyalar yayımlanmaz, yalnız adları ve zip içeriği denetlenir.
+      - name: Sürüm dosyaları provası
+        run: |
+          set -euo pipefail
+          .github/skylab/derle.sh v0.0.0-skylab.0 "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum --check --strict terraform-provider-dokploy_0.0.0-skylab.0_SHA256SUMS
+          for p in linux_amd64 linux_arm64 darwin_arm64; do
+            diff <(unzip -Z1 "terraform-provider-dokploy_0.0.0-skylab.0_$p.zip" | sort) \
+              <(printf 'LICENSE\nterraform-provider-dokploy_v0.0.0-skylab.0\n')
+          done
