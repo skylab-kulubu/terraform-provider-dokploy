@@ -24,11 +24,11 @@ func applicationSchema(t *testing.T) schema.Schema {
 	return resp.Schema
 }
 
-// Dokploy stores no branch and no Docker context path for a docker-source application. A schema default would make
-// the generated import configuration (which writes null for them) plan a change on every imported application.
+// These columns are nullable in Dokploy; a docker-source application has no branch and no Docker context path. A schema
+// default would make the generated import configuration (which writes null for them) plan a change.
 func TestApplicationSchemaHasNoImportBreakingDefaults(t *testing.T) {
 	s := applicationSchema(t)
-	for _, name := range []string{"branch", "docker_context_path"} {
+	for _, name := range []string{"branch", "docker_context_path", "dockerfile_path", "trigger_type"} {
 		a, ok := s.Attributes[name].(schema.StringAttribute)
 		if !ok {
 			t.Fatalf("%s: not a string attribute", name)
@@ -45,21 +45,28 @@ func TestApplicationSchemaHasNoImportBreakingDefaults(t *testing.T) {
 	}
 }
 
-func TestUpdatePlanFromApplicationResolvesUnknownBranchAndContext(t *testing.T) {
-	plan := ApplicationResourceModel{Branch: types.StringUnknown(), DockerContextPath: types.StringUnknown()}
+func TestUpdatePlanFromApplicationResolvesUnknownDefaults(t *testing.T) {
+	unknown := func() ApplicationResourceModel {
+		return ApplicationResourceModel{Branch: types.StringUnknown(), DockerContextPath: types.StringUnknown(),
+			DockerfilePath: types.StringUnknown(), TriggerType: types.StringUnknown()}
+	}
+	plan := unknown()
 	updatePlanFromApplication(&plan, &client.Application{SourceType: "docker"})
-	if !plan.Branch.IsNull() || !plan.DockerContextPath.IsNull() {
-		t.Fatalf("want null for values the API does not return, got branch=%v context=%v", plan.Branch, plan.DockerContextPath)
+	if !plan.Branch.IsNull() || !plan.DockerContextPath.IsNull() || !plan.DockerfilePath.IsNull() || !plan.TriggerType.IsNull() {
+		t.Fatalf("want null for values the API does not return, got branch=%v context=%v dockerfile=%v trigger=%v",
+			plan.Branch, plan.DockerContextPath, plan.DockerfilePath, plan.TriggerType)
 	}
 
-	plan = ApplicationResourceModel{Branch: types.StringUnknown(), DockerContextPath: types.StringUnknown()}
-	updatePlanFromApplication(&plan, &client.Application{Branch: "develop", DockerContextPath: "./app"})
-	if plan.Branch.ValueString() != "develop" || plan.DockerContextPath.ValueString() != "./app" {
-		t.Fatalf("want API values, got branch=%v context=%v", plan.Branch, plan.DockerContextPath)
+	plan = unknown()
+	updatePlanFromApplication(&plan, &client.Application{Branch: "develop", DockerContextPath: "./app", DockerfilePath: "Dockerfile.prod", TriggerType: "tag"})
+	if plan.Branch.ValueString() != "develop" || plan.DockerContextPath.ValueString() != "./app" ||
+		plan.DockerfilePath.ValueString() != "Dockerfile.prod" || plan.TriggerType.ValueString() != "tag" {
+		t.Fatalf("want API values, got branch=%v context=%v dockerfile=%v trigger=%v",
+			plan.Branch, plan.DockerContextPath, plan.DockerfilePath, plan.TriggerType)
 	}
 }
 
-func TestSaveSourceProviderGithubFallsBackToMain(t *testing.T) {
+func TestSaveSourceProviderGithubKeepsOldDefaults(t *testing.T) {
 	var body map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/application.saveGithubProvider" {
@@ -73,11 +80,11 @@ func TestSaveSourceProviderGithubFallsBackToMain(t *testing.T) {
 	defer srv.Close()
 
 	r := &ApplicationResource{client: client.NewDokployClient(srv.URL, "test")}
-	plan := ApplicationResourceModel{SourceType: types.StringValue("github"), Branch: types.StringUnknown()}
+	plan := ApplicationResourceModel{SourceType: types.StringValue("github"), Branch: types.StringUnknown(), TriggerType: types.StringUnknown()}
 	if err := r.saveSourceProvider("app-1", &plan); err != nil {
 		t.Fatal(err)
 	}
-	if body["branch"] != "main" {
-		t.Fatalf("want branch main when none is configured, got %v", body["branch"])
+	if body["branch"] != "main" || body["triggerType"] != "push" {
+		t.Fatalf("want branch main and trigger push when not configured, got %v and %v", body["branch"], body["triggerType"])
 	}
 }
