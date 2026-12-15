@@ -66,8 +66,12 @@ func (r *MountResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 			"content": schema.StringAttribute{
 				Optional:    true,
+				Computed:    true,
 				Sensitive:   true,
-				Description: "Content for file mounts.",
+				Description: "Content for file mounts. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"mount_path": schema.StringAttribute{
 				Required:    true,
@@ -135,6 +139,9 @@ func (r *MountResource) Create(ctx context.Context, req resource.CreateRequest, 
 	}
 
 	plan.ID = types.StringValue(createdMount.ID)
+	if plan.Content.IsUnknown() {
+		plan.Content = mountContent(types.StringNull(), createdMount.Content)
+	}
 
 	diags = resp.State.Set(ctx, plan)
 	resp.Diagnostics.Append(diags...)
@@ -176,6 +183,9 @@ func (r *MountResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	} else {
 		state.FilePath = types.StringNull()
 	}
+
+	// Content is read even when it is not configured, so an imported file mount keeps its content.
+	state.Content = mountContent(state.Content, mount.Content)
 
 	// Don't update Content from API as it might not be returned consistently
 	// Keep the value from state if it was set
@@ -259,6 +269,9 @@ func (r *MountResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	} else {
 		plan.FilePath = types.StringNull()
 	}
+	if plan.Content.IsUnknown() {
+		plan.Content = mountContent(types.StringNull(), updatedMount.Content)
+	}
 
 	// Derive ServiceID from the appropriate foreign key based on ServiceType
 	switch updatedMount.ServiceType {
@@ -299,4 +312,16 @@ func (r *MountResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 
 func (r *MountResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
+
+// mountContent is the state value for a mount's content: the API value, null when empty, or a configured empty string
+// kept as is so it does not plan a change on every refresh.
+func mountContent(prior types.String, api string) types.String {
+	if api != "" {
+		return types.StringValue(api)
+	}
+	if !prior.IsNull() && !prior.IsUnknown() && prior.ValueString() == "" {
+		return prior
+	}
+	return types.StringNull()
 }
