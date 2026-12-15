@@ -65,7 +65,7 @@ resource "dokploy_mount" "postgres_data" {
 
 ### Optional
 
-- `content` (String, Sensitive) Content for file mounts.
+- `content` (String, Sensitive) Content for file mounts. Read from Dokploy when not set.
 - `file_path` (String) File path for file mounts.
 - `host_path` (String) Host path for bind mounts.
 - `service_type` (String) Type of service: application, postgres, mysql, mariadb, mongo, redis, compose.
