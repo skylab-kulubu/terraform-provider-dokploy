@@ -47,6 +47,8 @@ type PostgresResourceModel struct {
 	ApplicationStatus types.String `tfsdk:"application_status"`
 	Replicas          types.Int64  `tfsdk:"replicas"`
 	ServerID          types.String `tfsdk:"server_id"`
+
+	DatabaseSettingsModel
 }
 
 func (r *PostgresResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -169,6 +171,7 @@ func (r *PostgresResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			},
 		},
 	}
+	addDatabaseSettings(resp.Schema.Attributes)
 }
 
 func (r *PostgresResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -217,9 +220,15 @@ func (r *PostgresResource) Create(ctx context.Context, req resource.CreateReques
 		(!plan.CPUReservation.IsNull() && !plan.CPUReservation.IsUnknown()) ||
 		(!plan.CPULimit.IsNull() && !plan.CPULimit.IsUnknown()) ||
 		(!plan.ExternalPort.IsNull() && !plan.ExternalPort.IsUnknown()) ||
-		(!plan.Replicas.IsNull() && !plan.Replicas.IsUnknown())
+		(!plan.Replicas.IsNull() && !plan.Replicas.IsUnknown()) ||
+		plan.isConfigured(ctx)
 
 	if needsUpdate {
+		settings, diags := plan.toAPI(ctx)
+		resp.Diagnostics.Append(diags...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		updatePostgres := client.Postgres{
 			PostgresID:        createdPostgres.PostgresID,
 			Command:           plan.Command.ValueString(),
@@ -230,6 +239,7 @@ func (r *PostgresResource) Create(ctx context.Context, req resource.CreateReques
 			CPULimit:          plan.CPULimit.ValueString(),
 			ExternalPort:      int(plan.ExternalPort.ValueInt64()),
 			Replicas:          int(plan.Replicas.ValueInt64()),
+			DatabaseSettings:  settings,
 		}
 
 		_, err := r.client.UpdatePostgres(updatePostgres)
@@ -247,6 +257,7 @@ func (r *PostgresResource) Create(ctx context.Context, req resource.CreateReques
 
 	// Set state from created resource
 	r.mapPostgresToState(&plan, createdPostgres)
+	plan.DatabaseSettingsModel = plan.resolveUnknown(createdPostgres.DatabaseSettings)
 
 	diags = resp.State.Set(ctx, plan)
 	resp.Diagnostics.Append(diags...)
@@ -277,6 +288,7 @@ func (r *PostgresResource) Read(ctx context.Context, req resource.ReadRequest, r
 	if !appNamePrefix.IsNull() && !appNamePrefix.IsUnknown() {
 		state.AppName = appNamePrefix
 	}
+	state.DatabaseSettingsModel = state.fromAPI(postgres.DatabaseSettings)
 
 	diags = resp.State.Set(ctx, state)
 	resp.Diagnostics.Append(diags...)
@@ -290,7 +302,14 @@ func (r *PostgresResource) Update(ctx context.Context, req resource.UpdateReques
 		return
 	}
 
+	settings, diags := plan.toAPI(ctx)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	postgres := client.Postgres{
+		DatabaseSettings:  settings,
 		PostgresID:        plan.ID.ValueString(),
 		Name:              plan.Name.ValueString(),
 		Description:       plan.Description.ValueString(),
@@ -323,6 +342,7 @@ func (r *PostgresResource) Update(ctx context.Context, req resource.UpdateReques
 	appNamePrefix := plan.AppName
 	r.mapPostgresToState(&plan, updatedPostgres)
 	plan.AppName = appNamePrefix
+	plan.DatabaseSettingsModel = plan.resolveUnknown(updatedPostgres.DatabaseSettings)
 
 	diags = resp.State.Set(ctx, plan)
 	resp.Diagnostics.Append(diags...)
