@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
@@ -157,6 +158,10 @@ func (r *MountResource) Read(ctx context.Context, req resource.ReadRequest, resp
 
 	mount, err := r.client.GetMount(state.ID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		resp.Diagnostics.AddError("Error reading mount", err.Error())
 		return
 	}
@@ -302,6 +307,9 @@ func (r *MountResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 
 	err := r.client.DeleteMount(state.ID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			return
+		}
 		resp.Diagnostics.AddError("Error deleting mount", err.Error())
 		return
 	}

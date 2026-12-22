@@ -27,8 +27,10 @@ var notFoundMessages = map[string][]string{
 	"compose":       {"service not found", "compose not found"},
 	"destination":   {"destination not found"},
 	"domain":        {"domain not found"},
+	"environment":   {"environment not found"},
 	"mariadb":       {"service not found", "mariadb not found"},
 	"mongo":         {"service not found", "mongo not found"},
+	"mounts":        {"mount not found"},
 	"mysql":         {"service not found", "mysql not found"},
 	"organization":  {"organization not found"},
 	"postgres":      {"service not found", "postgres not found"},
@@ -40,14 +42,23 @@ var notFoundMessages = map[string][]string{
 	"volumeBackups": {"volume backup not found"},
 }
 
-// resourceNotFound reports whether a 404 body is Dokploy's answer for a missing resource. An endpoint that does not
+// resourceNotFound reports whether a response is Dokploy's answer for a missing resource. An endpoint that does not
 // exist has the same code with the message "Not found", and a proxy in front of Dokploy answers with its own page.
-func resourceNotFound(endpoint string, body []byte) bool {
+// backup.remove turns every error into a 400 and keeps only the message.
+func resourceNotFound(status int, endpoint string, body []byte) bool {
+	code := "NOT_FOUND"
+	switch {
+	case status == http.StatusNotFound:
+	case status == http.StatusBadRequest && endpoint == "backup.remove":
+		code = "BAD_REQUEST"
+	default:
+		return false
+	}
 	var e struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal(body, &e); err != nil || e.Code != "NOT_FOUND" {
+	if err := json.Unmarshal(body, &e); err != nil || e.Code != code {
 		return false
 	}
 	router, _, _ := strings.Cut(endpoint, ".")
@@ -104,7 +115,7 @@ func (c *DokployClient) doRequest(method, endpoint string, body interface{}) ([]
 
 	// fmt.Fprintf(os.Stderr, "DEBUG RESPONSE [%s]: %s\n", endpoint, string(respBytes))
 
-	if resp.StatusCode == http.StatusNotFound && resourceNotFound(endpoint, respBytes) {
+	if resourceNotFound(resp.StatusCode, endpoint, respBytes) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, string(respBytes))
 	}
 	if resp.StatusCode >= 400 {

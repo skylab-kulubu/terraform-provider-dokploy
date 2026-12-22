@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -152,6 +153,10 @@ func (r *EnvironmentResource) Read(ctx context.Context, req resource.ReadRequest
 	// Environments are read via Project
 	project, err := r.client.GetProject(state.ProjectID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		resp.Diagnostics.AddError("Error reading parent project", err.Error())
 		return
 	}
@@ -213,6 +218,9 @@ func (r *EnvironmentResource) Delete(ctx context.Context, req resource.DeleteReq
 
 	err := r.client.DeleteEnvironment(state.ID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			return
+		}
 		resp.Diagnostics.AddError("Error deleting environment", err.Error())
 		return
 	}
