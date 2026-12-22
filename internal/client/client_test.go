@@ -51,3 +51,33 @@ func TestDeleteEndpoints(t *testing.T) {
 		t.Errorf("requests = %v, want %v", bodies, want)
 	}
 }
+
+// application.saveEnvironment takes every field, so changing the variables must send the other ones back unchanged.
+func TestUpdateApplicationEnvKeepsBuildValues(t *testing.T) {
+	env := "A=1"
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &body)
+			env, _ = body["env"].(string)
+			_, _ = w.Write([]byte("true"))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"applicationId": "a", "env": env, "buildArgs": "B=1", "buildSecrets": "S=1", "createEnvFile": true})
+	}))
+	defer srv.Close()
+	c := NewDokployClient(srv.URL, "test")
+	set := func(v string) func(map[string]string) { return func(m map[string]string) { m["A"] = v } }
+	if err := c.UpdateApplicationEnv("a", set("2"), nil); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"applicationId": "a", "env": "A=2", "buildArgs": "B=1", "buildSecrets": "S=1", "createEnvFile": true}
+	if !reflect.DeepEqual(body, want) {
+		t.Errorf("payload = %v, want %v", body, want)
+	}
+	off := false
+	if err := c.UpdateApplicationEnv("a", set("3"), &off); err != nil || body["createEnvFile"] != false {
+		t.Errorf("createEnvFile = %v (%v), want the given value", body["createEnvFile"], err)
+	}
+}

@@ -458,7 +458,7 @@ resource "dokploy_application" "drop_app" {
 ### Optional
 
 - `app_name` (String) The app name used for Docker container naming. Auto-generated if not specified.
-- `args` (String) Arguments to pass to the command.
+- `args` (List of String) Arguments to pass to the command. Read from Dokploy when not set.
 - `auto_deploy` (Boolean) Enable automatic deployment on Git push.
 - `bitbucket_branch` (String) Bitbucket branch to deploy from.
 - `bitbucket_build_path` (String) Build path within the Bitbucket repository. Read from Dokploy when not set.
@@ -492,7 +492,7 @@ resource "dokploy_application" "drop_app" {
 - `drop_build_path` (String) Build path for 'drop' source type deployments.
 - `enable_submodules` (Boolean) Enable Git submodules support.
 - `enabled` (Boolean) Whether the application is enabled.
-- `endpoint_spec_swarm` (String) Endpoint specification for Docker Swarm mode (JSON format).
+- `endpoint_spec_swarm` (String) Endpoint specification for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `env` (String, Sensitive) Environment variables in KEY=VALUE format, one per line. Read from Dokploy when not set.
 - `gitea_branch` (String) Gitea branch to deploy from.
 - `gitea_build_path` (String) Build path within the Gitea repository. Read from Dokploy when not set.
@@ -511,21 +511,21 @@ resource "dokploy_application" "drop_app" {
 - `gitlab_path_namespace` (String) GitLab path namespace (for nested groups).
 - `gitlab_project_id` (Number) GitLab project ID.
 - `gitlab_repository` (String) GitLab repository name.
-- `health_check_swarm` (String) Health check configuration for Docker Swarm mode (JSON format).
+- `health_check_swarm` (String) Health check configuration for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `heroku_version` (String) Heroku buildpack version (for heroku_buildpacks build type).
 - `is_static_spa` (Boolean) Whether the static build is a Single Page Application.
-- `labels_swarm` (String) Labels for Docker Swarm service (JSON format).
+- `labels_swarm` (String) Labels for Docker Swarm service (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `memory_limit` (Number) Memory limit in bytes. Example: 536870912 (512MB).
 - `memory_reservation` (Number) Memory reservation (soft limit) in bytes.
-- `mode_swarm` (String) Service mode for Docker Swarm: replicated or global (JSON format).
+- `mode_swarm` (String) Service mode for Docker Swarm: replicated or global (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `network_ids` (List of String) IDs of Dokploy networks (Networks page) the application joins on deploy. Ignored by Dokploy while network_swarm is set. Read from Dokploy when not set.
-- `network_swarm` (String) Network configuration for Docker Swarm mode (JSON array format).
+- `network_swarm` (String) Network configuration for Docker Swarm mode (JSON array format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `owner` (String) Repository owner/organization for GitHub source. Prefer 'github_owner' for consistency.
 - `password` (String, Sensitive) Password for Docker registry authentication. Read from Dokploy when not set.
-- `placement_swarm` (String) Placement constraints for Docker Swarm mode (JSON format).
+- `placement_swarm` (String) Placement constraints for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `preview_build_args` (String, Sensitive) Build arguments for preview deployments. Read from Dokploy when not set.
 - `preview_build_secrets` (String, Sensitive) Build secrets for preview deployments in KEY=VALUE format. Read from Dokploy when not set.
-- `preview_certificate_type` (String) Certificate type for preview deployments: letsencrypt, none.
+- `preview_certificate_type` (String) Certificate type for preview deployments: letsencrypt, none or custom (with preview_custom_cert_resolver).
 - `preview_custom_cert_resolver` (String) Custom certificate resolver for preview deployments.
 - `preview_deployments_enabled` (Boolean) Enable preview deployments for pull requests.
 - `preview_env` (String, Sensitive) Environment variables for preview deployments. Read from Dokploy when not set.
@@ -542,18 +542,18 @@ resource "dokploy_application" "drop_app" {
 - `registry_url` (String) Docker registry URL. Leave empty for Docker Hub.
 - `replicas` (Number) Number of container replicas to run.
 - `repository` (String) Repository name for GitHub source (e.g., 'my-repo'). Prefer 'github_repository' for consistency.
-- `restart_policy_swarm` (String) Restart policy configuration for Docker Swarm mode (JSON format).
+- `restart_policy_swarm` (String) Restart policy configuration for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `rollback_active` (Boolean) Enable rollback capability.
-- `rollback_config_swarm` (String) Rollback configuration for Docker Swarm mode (JSON format).
+- `rollback_config_swarm` (String) Rollback configuration for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `rollback_registry_id` (String) Registry ID to use for rollback images.
-- `server_id` (String) Server ID to deploy the application to. If not specified, deploys to the default server.
+- `server_id` (String) Server ID to deploy the application to. If not specified, deploys to the default server. Dokploy cannot move an existing application to another server, so changing it is an error.
 - `source_type` (String) The source type for the application: github, gitlab, bitbucket, gitea, git, docker, or drop.
-- `stop_grace_period_swarm` (Number) Stop grace period in nanoseconds for Docker Swarm mode.
+- `stop_grace_period_swarm` (Number) Stop grace period in nanoseconds for Docker Swarm mode. Read from Dokploy when not set.
 - `subtitle` (String) Display subtitle for the application in the UI.
 - `title` (String) Display title for the application in the UI.
-- `traefik_config` (String) Custom Traefik configuration for the application. This allows you to define custom routing rules, middleware, and other Traefik-specific settings.
+- `traefik_config` (String) Custom Traefik configuration for the application. This allows you to define custom routing rules, middleware, and other Traefik-specific settings. Read from Dokploy when not set; written only when it changes.
 - `trigger_type` (String) Trigger type for deployments: 'push' or 'tag'. When not set, 'push' is used for GitHub source.
-- `update_config_swarm` (String) Update configuration for Docker Swarm mode (JSON format).
+- `update_config_swarm` (String) Update configuration for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.
 - `username` (String) Username for Docker registry authentication.
 - `watch_paths` (List of String) Paths to watch for changes to trigger deployments.
 

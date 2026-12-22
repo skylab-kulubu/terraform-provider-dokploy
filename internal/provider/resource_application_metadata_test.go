@@ -113,7 +113,7 @@ func TestUpdateGeneralSettingsSendsNetworks(t *testing.T) {
 		NetworkIds:           types.ListValueMust(types.StringType, []attr.Value{types.StringValue("net-a")}),
 		DetachDokployNetwork: types.BoolValue(true),
 	}
-	if err := r.updateGeneralSettings("app-1", &plan); err != nil {
+	if err := r.updateGeneralSettings("app-1", &plan, &ApplicationResourceModel{}); err != nil {
 		t.Fatal(err)
 	}
 	ids, _ := body["networkIds"].([]any)
@@ -124,7 +124,7 @@ func TestUpdateGeneralSettingsSendsNetworks(t *testing.T) {
 	// Not configured and not known: not sent, so Dokploy keeps its values.
 	body = nil
 	plan = ApplicationResourceModel{Name: types.StringValue("web"), NetworkIds: types.ListUnknown(types.StringType), DetachDokployNetwork: types.BoolNull()}
-	if err := r.updateGeneralSettings("app-1", &plan); err != nil {
+	if err := r.updateGeneralSettings("app-1", &plan, &ApplicationResourceModel{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := body["networkIds"]; ok {
@@ -137,7 +137,7 @@ func TestUpdateGeneralSettingsSendsNetworks(t *testing.T) {
 	// An empty list is sent: it removes the application from every extra network.
 	body = nil
 	plan = ApplicationResourceModel{Name: types.StringValue("web"), NetworkIds: types.ListValueMust(types.StringType, []attr.Value{})}
-	if err := r.updateGeneralSettings("app-1", &plan); err != nil {
+	if err := r.updateGeneralSettings("app-1", &plan, &ApplicationResourceModel{}); err != nil {
 		t.Fatal(err)
 	}
 	if ids, ok := body["networkIds"].([]any); !ok || len(ids) != 0 {
