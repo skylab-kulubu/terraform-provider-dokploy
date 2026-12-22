@@ -33,9 +33,12 @@ var notFoundMessages = map[string][]string{
 	"mounts":        {"mount not found"},
 	"mysql":         {"service not found", "mysql not found"},
 	"organization":  {"organization not found"},
+	"port":          {"port not found"},
 	"postgres":      {"service not found", "postgres not found"},
 	"project":       {"project not found"},
+	"redirects":     {"redirect not found"},
 	"redis":         {"service not found", "redis not found"},
+	"registry":      {"registry not found"},
 	"server":        {"server not found"},
 	"sshKey":        {"ssh key not found"},
 	"user":          {"api key not found"},
@@ -3241,6 +3244,20 @@ type Port struct {
 	Protocol      string `json:"protocol"`    // tcp, udp
 	PublishMode   string `json:"publishMode"` // ingress, host
 	ApplicationID string `json:"applicationId"`
+}
+
+// PortDeleted reports whether Dokploy no longer has the port. port.one cannot tell: it answers every failure, also a
+// denied access, with the same "Port not found". The ports of the application can.
+func (c *DokployClient) PortDeleted(id, applicationID string) bool {
+	if applicationID == "" {
+		return false
+	}
+	ports, err := c.GetPortsByApplication(applicationID)
+	if err != nil {
+		return errors.Is(err, ErrNotFound)
+	}
+	// Without a list in the answer nothing is known about the port.
+	return ports != nil && !slices.ContainsFunc(ports, func(p Port) bool { return p.ID == id })
 }
 
 // GetPortsByApplication fetches all ports for an application by calling application.one

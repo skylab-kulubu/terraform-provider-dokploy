@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
@@ -126,6 +127,10 @@ func (r *RedirectResource) Read(ctx context.Context, req resource.ReadRequest, r
 
 	redirect, err := r.client.GetRedirect(state.ID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		resp.Diagnostics.AddError("Error reading redirect", err.Error())
 		return
 	}
@@ -178,6 +183,9 @@ func (r *RedirectResource) Delete(ctx context.Context, req resource.DeleteReques
 
 	err := r.client.DeleteRedirect(state.ID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			return
+		}
 		resp.Diagnostics.AddError("Error deleting redirect", err.Error())
 		return
 	}
