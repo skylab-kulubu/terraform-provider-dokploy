@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -50,4 +51,24 @@ func requirePasswordOnCreate(ctx context.Context, req resource.ModifyPlanRequest
 		resp.Diagnostics.AddAttributeError(path.Root("database_password"), "Missing database password",
 			"database_password is required when creating a "+what+".")
 	}
+}
+
+// rejectPrefixChange reports a new app name prefix on an existing database instance, unless it also describes the
+// existing app name. attribute holds the prefix; app_name is the full name Dokploy built, or what the prior state had.
+func rejectPrefixChange(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse, what, attribute string) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	var planned, current, appName types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root(attribute), &planned)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root(attribute), &current)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("app_name"), &appName)...)
+	if resp.Diagnostics.HasError() || planned.IsUnknown() || planned.Equal(current) ||
+		prefixFitsAppName(planned.ValueString(), appName.ValueString()) {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(path.Root(attribute), attribute+" cannot be changed",
+		fmt.Sprintf("The %s already exists as %q and Dokploy does not rename it from a prefix. Replacing it would delete its data, "+
+			"so this provider does not plan a replacement. Keep %s = %q, or destroy this instance and create a new one explicitly.",
+			what, appName.ValueString(), attribute, current.ValueString()))
 }

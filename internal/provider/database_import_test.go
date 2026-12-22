@@ -170,27 +170,40 @@ func TestDatabasePasswordRequiredOnCreateOnly(t *testing.T) {
 
 // A changed prefix must never plan a replacement (that deletes the data); it is an error unless it also describes the
 // existing app name.
-func TestRedisPrefixChangeNeverReplaces(t *testing.T) {
-	r := &RedisResource{}
-	s := resourceSchema(t, r)
-	if a, ok := s.Attributes["app_name_prefix"].(schema.StringAttribute); !ok || len(a.PlanModifiers) != 0 {
-		t.Fatalf("app_name_prefix must have no plan modifier (RequiresReplace deletes the instance)")
-	}
+func TestDatabasePrefixChangeNeverReplaces(t *testing.T) {
 	str := func(v string) tftypes.Value { return tftypes.NewValue(tftypes.String, v) }
-	state := objectWith(t, s, map[string]tftypes.Value{
-		"id": str("r-1"), "app_name": str("cache-server"), "app_name_prefix": str("cache"), "database_password": str("x")})
-	for prefix, wantErr := range map[string]bool{"cache": false, "cache-server": false, "other": true, "cache-serve": true} {
-		plan := objectWith(t, s, map[string]tftypes.Value{
-			"id": str("r-1"), "app_name": str("cache-server"), "app_name_prefix": str(prefix), "database_password": str("x")})
-		req := resource.ModifyPlanRequest{
-			Config: tfsdk.Config{Schema: s, Raw: plan},
-			Plan:   tfsdk.Plan{Schema: s, Raw: plan},
-			State:  tfsdk.State{Schema: s, Raw: state},
+	for attribute, r := range map[string]resource.ResourceWithModifyPlan{"app_name": &PostgresResource{}, "app_name_prefix": &RedisResource{}} {
+		s := resourceSchema(t, r)
+		if a, ok := s.Attributes[attribute].(schema.StringAttribute); !ok || len(a.PlanModifiers) != 0 {
+			t.Fatalf("%s must have no plan modifier (RequiresReplace deletes the instance)", attribute)
 		}
-		resp := &resource.ModifyPlanResponse{Plan: req.Plan}
-		r.ModifyPlan(t.Context(), req, resp)
-		if resp.Diagnostics.HasError() != wantErr || len(resp.RequiresReplace) != 0 {
-			t.Errorf("prefix %q: error=%v replace=%v, want error=%v and no replacement", prefix, resp.Diagnostics, resp.RequiresReplace, wantErr)
+		object := func(prefix string) tftypes.Value {
+			v := map[string]tftypes.Value{"id": str("x-1"), "app_name": str("cache-a1B2c3"), "database_password": str("x")}
+			v[attribute] = str(prefix)
+			return objectWith(t, s, v)
+		}
+		for prefix, wantErr := range map[string]bool{"cache": false, "cache-a1B2c3": false, "other": true, "cache-a1B2c": true} {
+			plan := object(prefix)
+			req := resource.ModifyPlanRequest{
+				Config: tfsdk.Config{Schema: s, Raw: plan},
+				Plan:   tfsdk.Plan{Schema: s, Raw: plan},
+				State:  tfsdk.State{Schema: s, Raw: object("cache-a1B2c3")},
+			}
+			resp := &resource.ModifyPlanResponse{Plan: req.Plan}
+			r.ModifyPlan(t.Context(), req, resp)
+			if resp.Diagnostics.HasError() != wantErr || len(resp.RequiresReplace) != 0 {
+				t.Errorf("%s %q: error=%v replace=%v, want error=%v and no replacement", attribute, prefix, resp.Diagnostics, resp.RequiresReplace, wantErr)
+			}
+		}
+	}
+}
+
+// The environment can hold passwords, so it must not be printed in a plan; not configured, it is read from Dokploy.
+func TestDatabaseEnvIsOptionalComputedSensitive(t *testing.T) {
+	for name, r := range map[string]resource.Resource{"postgres": &PostgresResource{}, "redis": &RedisResource{}} {
+		a, ok := resourceSchema(t, r).Attributes["env"].(schema.StringAttribute)
+		if !ok || !a.Optional || !a.Computed || !a.Sensitive || len(a.PlanModifiers) == 0 {
+			t.Errorf("%s env: optional=%v computed=%v sensitive=%v modifiers=%d", name, a.Optional, a.Computed, a.Sensitive, len(a.PlanModifiers))
 		}
 	}
 }

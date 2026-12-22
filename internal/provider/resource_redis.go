@@ -107,7 +107,12 @@ func (r *RedisResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 			"env": schema.StringAttribute{
 				Optional:    true,
-				Description: "Environment variables for the Redis container.",
+				Computed:    true,
+				Sensitive:   true,
+				Description: "Environment variables for the Redis container. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"memory_reservation": schema.StringAttribute{
 				Optional:    true,
@@ -271,9 +276,7 @@ func (r *RedisResource) Create(ctx context.Context, req resource.CreateRequest, 
 	if !plan.Command.IsNull() || createdRedis.Command != "" {
 		plan.Command = types.StringValue(createdRedis.Command)
 	}
-	if !plan.Env.IsNull() || createdRedis.Env != "" {
-		plan.Env = types.StringValue(createdRedis.Env)
-	}
+	plan.Env = stringFromAPI(plan.Env, createdRedis.Env)
 	if !plan.MemoryReservation.IsNull() || createdRedis.MemoryReservation != "" {
 		plan.MemoryReservation = types.StringValue(createdRedis.MemoryReservation)
 	}
@@ -343,9 +346,7 @@ func (r *RedisResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	if !state.Command.IsNull() || redis.Command != "" {
 		state.Command = types.StringValue(redis.Command)
 	}
-	if !state.Env.IsNull() || redis.Env != "" {
-		state.Env = types.StringValue(redis.Env)
-	}
+	state.Env = stringFromAPI(state.Env, redis.Env)
 	if !state.MemoryReservation.IsNull() || redis.MemoryReservation != "" {
 		state.MemoryReservation = types.StringValue(redis.MemoryReservation)
 	}
@@ -431,9 +432,7 @@ func (r *RedisResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	if !plan.Command.IsNull() || updatedRedis.Command != "" {
 		plan.Command = types.StringValue(updatedRedis.Command)
 	}
-	if !plan.Env.IsNull() || updatedRedis.Env != "" {
-		plan.Env = types.StringValue(updatedRedis.Env)
-	}
+	plan.Env = stringFromAPI(plan.Env, updatedRedis.Env)
 	if !plan.MemoryReservation.IsNull() || updatedRedis.MemoryReservation != "" {
 		plan.MemoryReservation = types.StringValue(updatedRedis.MemoryReservation)
 	}
@@ -484,19 +483,5 @@ func (r *RedisResource) ImportState(ctx context.Context, req resource.ImportStat
 // so correcting it in configuration must not plan a replacement: that would delete the instance and its data.
 func (r *RedisResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	requirePasswordOnCreate(ctx, req, resp, "Redis instance")
-	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
-		return
-	}
-	var planned, current, appName types.String
-	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("app_name_prefix"), &planned)...)
-	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("app_name_prefix"), &current)...)
-	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("app_name"), &appName)...)
-	if resp.Diagnostics.HasError() || planned.IsUnknown() || planned.Equal(current) ||
-		prefixFitsAppName(planned.ValueString(), appName.ValueString()) {
-		return
-	}
-	resp.Diagnostics.AddAttributeError(path.Root("app_name_prefix"), "app_name_prefix cannot be changed",
-		fmt.Sprintf("The Redis instance already exists as %q and Dokploy does not rename it from a prefix. Replacing it would delete its data, "+
-			"so this provider does not plan a replacement. Keep app_name_prefix = %q, or destroy this instance and create a new one explicitly.",
-			appName.ValueString(), current.ValueString()))
+	rejectPrefixChange(ctx, req, resp, "Redis instance", "app_name_prefix")
 }

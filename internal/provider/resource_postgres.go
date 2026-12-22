@@ -72,10 +72,7 @@ func (r *PostgresResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			},
 			"app_name": schema.StringAttribute{
 				Required:    true,
-				Description: "Application name prefix for the PostgreSQL instance. Dokploy will append a random suffix.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				Description: "Application name prefix for the PostgreSQL instance. Dokploy will append a random suffix. On import it is the full app name. It only names a new instance: changing it on an existing one is an error, because replacing the instance would delete its data.",
 			},
 			"description": schema.StringAttribute{
 				Optional:    true,
@@ -118,7 +115,12 @@ func (r *PostgresResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			},
 			"env": schema.StringAttribute{
 				Optional:    true,
-				Description: "Environment variables for the container.",
+				Computed:    true,
+				Sensitive:   true,
+				Description: "Environment variables for the container. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"memory_reservation": schema.StringAttribute{
 				Optional:    true,
@@ -255,8 +257,10 @@ func (r *PostgresResource) Create(ctx context.Context, req resource.CreateReques
 		}
 	}
 
-	// Set state from created resource
+	// Set state from created resource. app_name keeps the configured prefix; Dokploy returns the full name.
+	appNamePrefix := plan.AppName
 	r.mapPostgresToState(&plan, createdPostgres)
+	plan.AppName = appNamePrefix
 	plan.DatabaseSettingsModel = plan.resolveUnknown(createdPostgres.DatabaseSettings)
 
 	diags = resp.State.Set(ctx, plan)
@@ -396,9 +400,7 @@ func (r *PostgresResource) mapPostgresToState(state *PostgresResourceModel, post
 	if !state.Command.IsNull() || postgres.Command != "" {
 		state.Command = types.StringValue(postgres.Command)
 	}
-	if !state.Env.IsNull() || postgres.Env != "" {
-		state.Env = types.StringValue(postgres.Env)
-	}
+	state.Env = stringFromAPI(state.Env, postgres.Env)
 	if !state.MemoryReservation.IsNull() || postgres.MemoryReservation != "" {
 		state.MemoryReservation = types.StringValue(postgres.MemoryReservation)
 	}
@@ -421,6 +423,10 @@ func (r *PostgresResource) mapPostgresToState(state *PostgresResourceModel, post
 
 // ModifyPlan requires database_password when the instance is created. The attribute is optional so that an imported
 // instance (whose generated configuration cannot contain the sensitive value) plans no change.
+//
+// It also rejects a new app_name on an existing instance. After an import app_name is the full name, so writing the
+// prefix in configuration must not plan a replacement: that would delete the instance and its data.
 func (r *PostgresResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	requirePasswordOnCreate(ctx, req, resp, "PostgreSQL instance")
+	rejectPrefixChange(ctx, req, resp, "PostgreSQL instance", "app_name")
 }
