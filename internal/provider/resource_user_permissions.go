@@ -2,8 +2,8 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -288,7 +288,7 @@ func (r *UserPermissionsResource) Read(ctx context.Context, req resource.ReadReq
 
 	member, err := r.client.GetMemberByID(state.MemberID.ValueString())
 	if err != nil {
-		if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "404") {
+		if errors.Is(err, client.ErrNotFound) {
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -476,7 +476,7 @@ func (r *UserPermissionsResource) Delete(ctx context.Context, req resource.Delet
 	err := r.client.AssignUserPermissions(input)
 	if err != nil {
 		// If user is not found, consider it deleted
-		if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "404") {
+		if errors.Is(err, client.ErrNotFound) {
 			return
 		}
 		resp.Diagnostics.AddError("Error resetting user permissions", err.Error())

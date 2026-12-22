@@ -8,12 +8,51 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
 
-// ErrNotFound is returned when a resource is not found (404).
+// ErrNotFound is returned when Dokploy says that the resource itself does not exist. Callers drop the resource from the
+// state then, so no other 404 may be reported as ErrNotFound.
 var ErrNotFound = errors.New("resource not found")
+
+// notFoundMessages are the messages, by router and in lower case, of Dokploy 0.31 for a resource that does not exist.
+// "Service not found" is the access check of the services, which runs before the resource is read.
+var notFoundMessages = map[string][]string{
+	"ai":            {"ai settings not found"},
+	"application":   {"service not found", "application not found"},
+	"backup":        {"backup not found"},
+	"certificates":  {"certificate not found"},
+	"compose":       {"service not found", "compose not found"},
+	"destination":   {"destination not found"},
+	"domain":        {"domain not found"},
+	"mariadb":       {"service not found", "mariadb not found"},
+	"mongo":         {"service not found", "mongo not found"},
+	"mysql":         {"service not found", "mysql not found"},
+	"organization":  {"organization not found"},
+	"postgres":      {"service not found", "postgres not found"},
+	"project":       {"project not found"},
+	"redis":         {"service not found", "redis not found"},
+	"server":        {"server not found"},
+	"sshKey":        {"ssh key not found"},
+	"user":          {"api key not found"},
+	"volumeBackups": {"volume backup not found"},
+}
+
+// resourceNotFound reports whether a 404 body is Dokploy's answer for a missing resource. An endpoint that does not
+// exist has the same code with the message "Not found", and a proxy in front of Dokploy answers with its own page.
+func resourceNotFound(endpoint string, body []byte) bool {
+	var e struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(body, &e); err != nil || e.Code != "NOT_FOUND" {
+		return false
+	}
+	router, _, _ := strings.Cut(endpoint, ".")
+	return slices.Contains(notFoundMessages[router], strings.ToLower(e.Message))
+}
 
 // DokployClient holds connection details.
 type DokployClient struct {
@@ -65,7 +104,7 @@ func (c *DokployClient) doRequest(method, endpoint string, body interface{}) ([]
 
 	// fmt.Fprintf(os.Stderr, "DEBUG RESPONSE [%s]: %s\n", endpoint, string(respBytes))
 
-	if resp.StatusCode == 404 {
+	if resp.StatusCode == http.StatusNotFound && resourceNotFound(endpoint, respBytes) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, string(respBytes))
 	}
 	if resp.StatusCode >= 400 {
@@ -201,7 +240,7 @@ func (c *DokployClient) GetMemberByUserID(userID string) (*OrganizationMember, e
 			return &m, nil
 		}
 	}
-	return nil, fmt.Errorf("member with user ID %s not found", userID)
+	return nil, fmt.Errorf("%w: member with user ID %s", ErrNotFound, userID)
 }
 
 // GetMemberByID finds a member by their member ID.
@@ -216,7 +255,7 @@ func (c *DokployClient) GetMemberByID(memberID string) (*OrganizationMember, err
 			return &m, nil
 		}
 	}
-	return nil, fmt.Errorf("member with ID %s not found", memberID)
+	return nil, fmt.Errorf("%w: member with ID %s", ErrNotFound, memberID)
 }
 
 // UserPermissionsInput represents the input for assigning permissions.
@@ -325,7 +364,7 @@ func (c *DokployClient) GetApiKeyByID(apiKeyID string) (*ApiKey, error) {
 			return &key, nil
 		}
 	}
-	return nil, fmt.Errorf("API key with ID %s not found", apiKeyID)
+	return nil, fmt.Errorf("%w: API key with ID %s", ErrNotFound, apiKeyID)
 }
 
 // --- AI ---
@@ -1199,29 +1238,20 @@ type SaveGitProviderInput struct {
 }
 
 // SaveGitProvider configures the git provider settings for an application.
-// Corresponds to application.saveGitProvider endpoint.
+// Corresponds to application.saveGitProvider endpoint. Dokploy rejects the request when the branch, build path, URL or
+// watch paths are missing, and keeps the submodules setting when it is; the SSH key is optional and cannot be cleared:
+// Dokploy accepts neither null nor an unknown key.
 func (c *DokployClient) SaveGitProvider(input SaveGitProviderInput) error {
 	payload := map[string]interface{}{
-		"applicationId": input.ApplicationID,
-	}
-
-	if input.CustomGitBranch != "" {
-		payload["customGitBranch"] = input.CustomGitBranch
-	}
-	if input.CustomGitBuildPath != "" {
-		payload["customGitBuildPath"] = input.CustomGitBuildPath
-	}
-	if input.CustomGitUrl != "" {
-		payload["customGitUrl"] = input.CustomGitUrl
+		"applicationId":      input.ApplicationID,
+		"customGitBranch":    input.CustomGitBranch,
+		"customGitBuildPath": input.CustomGitBuildPath,
+		"customGitUrl":       input.CustomGitUrl,
+		"enableSubmodules":   input.EnableSubmodules,
+		"watchPaths":         append([]string{}, input.WatchPaths...),
 	}
 	if input.CustomGitSSHKeyId != "" {
 		payload["customGitSSHKeyId"] = input.CustomGitSSHKeyId
-	}
-	if input.EnableSubmodules {
-		payload["enableSubmodules"] = input.EnableSubmodules
-	}
-	if len(input.WatchPaths) > 0 {
-		payload["watchPaths"] = input.WatchPaths
 	}
 
 	_, err := c.doRequest("POST", "application.saveGitProvider", payload)

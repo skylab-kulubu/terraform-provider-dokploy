@@ -21,4 +21,5 @@ GitHub artifact attestation ile imzalar ve GitHub Release'e koyar. Sağlayıcın
 ## Testler
 
 `.github/skylab/test.sh`: gofmt, go vet, go test ve sahte Dokploy API'siyle içe aktarma turu
-(`internal/provider/import_zero_diff_test.go`). Yerelde OpenTofu yolu verilir: `TOFU=/yol/tofu .github/skylab/test.sh`.
+(`internal/provider/import_zero_diff_test.go`) ile güncelleme turu (`internal/provider/update_round_trip_test.go`).
+Yerelde OpenTofu yolu verilir: `TOFU=/yol/tofu .github/skylab/test.sh`.

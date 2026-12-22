@@ -129,7 +129,7 @@ func newFakeDokployAPI(t *testing.T) (*fakeDokployAPI, string) {
 			found(f.redis, q.Get("redisId"))
 		}
 		if v == nil {
-			http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+			http.Error(w, `{"message":"Service not found","code":"NOT_FOUND"}`, http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

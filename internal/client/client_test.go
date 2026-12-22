@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,8 +37,59 @@ func TestSaveDockerProviderSendsEmptyCredentials(t *testing.T) {
 	}
 }
 
-// Dokploy has no application.remove and no domain.remove. The 404 for a missing endpoint would be taken for an already
-// deleted resource, so a wrong name leaves the resource in Dokploy and out of the state.
+// Dokploy rejects application.saveGitProvider when one of these fields is missing. The SSH key is optional, and an empty
+// one is not a valid key.
+func TestSaveGitProviderSendsEmptyFields(t *testing.T) {
+	c, bodies := recorder(t)
+	if err := c.SaveGitProvider(SaveGitProviderInput{ApplicationID: "a", CustomGitUrl: "https://example.com/a.git", CustomGitBranch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"applicationId": "a", "customGitUrl": "https://example.com/a.git", "customGitBranch": "main",
+		"customGitBuildPath": "", "enableSubmodules": false, "watchPaths": []any{}}
+	if got := bodies["/application.saveGitProvider"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("payload = %v, want %v", got, want)
+	}
+	if err := c.SaveGitProvider(SaveGitProviderInput{ApplicationID: "a", CustomGitSSHKeyId: "key", EnableSubmodules: true, WatchPaths: []string{"src/**"}}); err != nil {
+		t.Fatal(err)
+	}
+	want = map[string]any{"applicationId": "a", "customGitUrl": "", "customGitBranch": "", "customGitBuildPath": "",
+		"customGitSSHKeyId": "key", "enableSubmodules": true, "watchPaths": []any{"src/**"}}
+	if got := bodies["/application.saveGitProvider"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("payload = %v, want %v", got, want)
+	}
+}
+
+// Only Dokploy's own answer for the resource means that it is gone; anything else must stay an error.
+func TestNotFound(t *testing.T) {
+	for _, tc := range []struct {
+		name, endpoint, body string
+		status               int
+		want                 bool
+	}{
+		{"application", "application.one?applicationId=a", `{"message":"Application not found","code":"NOT_FOUND"}`, 404, true},
+		{"access check of a service", "application.delete", `{"message":"Service not found","code":"NOT_FOUND"}`, 404, true},
+		{"domain", "domain.delete", `{"message":"Domain not found","code":"NOT_FOUND"}`, 404, true},
+		{"other letter case", "mysql.one?mysqlId=a", `{"message":"MySql not found","code":"NOT_FOUND"}`, 404, true},
+		{"missing endpoint", "application.one?applicationId=a", `{"message":"Not found","code":"NOT_FOUND"}`, 404, false},
+		{"another resource", "application.one?applicationId=a", `{"message":"Organization not found","code":"NOT_FOUND"}`, 404, false},
+		{"no code", "application.one?applicationId=a", `{"message":"Application not found"}`, 404, false},
+		{"proxy", "application.one?applicationId=a", "404 page not found\n", 404, false},
+		{"empty", "application.one?applicationId=a", "", 404, false},
+		{"other status", "application.one?applicationId=a", `{"message":"Application not found","code":"NOT_FOUND"}`, 502, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		_, err := NewDokployClient(srv.URL, "test").doRequest("GET", tc.endpoint, nil)
+		srv.Close()
+		if err == nil || errors.Is(err, ErrNotFound) != tc.want {
+			t.Errorf("%s: %v, want ErrNotFound = %v", tc.name, err, tc.want)
+		}
+	}
+}
+
+// Dokploy has no application.remove and no domain.remove: a wrong name would leave the resource in Dokploy.
 func TestDeleteEndpoints(t *testing.T) {
 	c, bodies := recorder(t)
 	if err := c.DeleteApplication("a"); err != nil {

@@ -2,8 +2,8 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -157,7 +157,7 @@ func (r *DestinationResource) Read(ctx context.Context, req resource.ReadRequest
 
 	dest, err := r.client.GetDestination(state.ID.ValueString())
 	if err != nil {
-		if strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "404") {
+		if errors.Is(err, client.ErrNotFound) {
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -245,7 +245,7 @@ func (r *DestinationResource) Delete(ctx context.Context, req resource.DeleteReq
 
 	err := r.client.DeleteDestination(state.ID.ValueString())
 	if err != nil {
-		if strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "404") {
+		if errors.Is(err, client.ErrNotFound) {
 			return
 		}
 		resp.Diagnostics.AddError("Error deleting destination", err.Error())

@@ -182,6 +182,60 @@ func TestApplicationUpdateLeavesTheRestAlone(t *testing.T) {
 	}
 }
 
+// Between the plan and the apply a release may write a newer image or environment. Only a value that the plan changes is
+// written, and the newer value does not end up in the state in place of the planned one.
+func TestApplicationUpdateWritesOnlyChangedImageAndEnv(t *testing.T) {
+	c, bodies := dokployRecorder(t, `{"applicationId":"app-1","sourceType":"docker","dockerImage":"web:3","env":"A=3","registryUrl":"ghcr.io","createEnvFile":false}`)
+	r := &ApplicationResource{client: c}
+	s := resourceSchema(t, r)
+	base := map[string]string{"id": "app-1", "name": "web", "source_type": "docker", "docker_image": "web:1", "env": "A=1",
+		"build_args": "B=1", "title": "old"}
+	object := func(changes map[string]string) tftypes.Value {
+		values := map[string]tftypes.Value{"create_env_file": tftypes.NewValue(tftypes.Bool, true)}
+		for _, m := range []map[string]string{base, changes} {
+			for k, v := range m {
+				values[k] = tftypes.NewValue(tftypes.String, v)
+			}
+		}
+		return objectWith(t, s, values)
+	}
+	for _, tc := range []struct {
+		name    string
+		changes map[string]string
+		image   any // dockerImage and env that are written; nil: none
+		env     any
+	}{
+		{"title", map[string]string{"title": "new"}, nil, nil},
+		{"image", map[string]string{"docker_image": "web:2"}, "web:2", nil},
+		{"registry user", map[string]string{"username": "u"}, "web:1", nil},
+		{"env", map[string]string{"env": "A=2"}, nil, "A=2"},
+		{"build args", map[string]string{"build_args": "B=2"}, nil, "A=1"},
+	} {
+		clear(bodies)
+		req := resource.UpdateRequest{Plan: tfsdk.Plan{Schema: s, Raw: object(tc.changes)}, State: tfsdk.State{Schema: s, Raw: object(nil)}}
+		resp := &resource.UpdateResponse{State: req.State}
+		r.Update(t.Context(), req, resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatal(resp.Diagnostics)
+		}
+		if got := bodies["application.saveDockerProvider"]["dockerImage"]; got != tc.image {
+			t.Errorf("%s: written image = %v, want %v", tc.name, got, tc.image)
+		}
+		if got := bodies["application.saveEnvironment"]["env"]; got != tc.env {
+			t.Errorf("%s: written env = %v, want %v", tc.name, got, tc.env)
+		}
+		for _, name := range []string{"docker_image", "env"} {
+			want := base[name]
+			if v, ok := tc.changes[name]; ok {
+				want = v
+			}
+			if got := stateString(t, resp.State, name); got.ValueString() != want {
+				t.Errorf("%s: %s in the state = %v, want the planned %q", tc.name, name, got, want)
+			}
+		}
+	}
+}
+
 func TestApplicationServerCannotChange(t *testing.T) {
 	r := &ApplicationResource{}
 	s := resourceSchema(t, r)
