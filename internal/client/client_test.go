@@ -35,3 +35,19 @@ func TestSaveDockerProviderSendsEmptyCredentials(t *testing.T) {
 		t.Errorf("payload = %v, want %v", got, want)
 	}
 }
+
+// Dokploy has no application.remove and no domain.remove. The 404 for a missing endpoint would be taken for an already
+// deleted resource, so a wrong name leaves the resource in Dokploy and out of the state.
+func TestDeleteEndpoints(t *testing.T) {
+	c, bodies := recorder(t)
+	if err := c.DeleteApplication("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteDomain("d"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]any{"/application.delete": {"applicationId": "a"}, "/domain.delete": {"domainId": "d"}}
+	if !reflect.DeepEqual(bodies, want) {
+		t.Errorf("requests = %v, want %v", bodies, want)
+	}
+}
