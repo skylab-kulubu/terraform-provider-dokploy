@@ -1453,23 +1453,15 @@ type SaveDockerProviderInput struct {
 }
 
 // SaveDockerProvider configures the docker provider settings for an application.
-// Corresponds to application.saveDockerProvider endpoint.
+// Corresponds to application.saveDockerProvider endpoint. Dokploy rejects the request when username, password or
+// registryUrl is missing; empty strings mean an anonymous pull.
 func (c *DokployClient) SaveDockerProvider(input SaveDockerProviderInput) error {
 	payload := map[string]interface{}{
 		"applicationId": input.ApplicationID,
-	}
-
-	if input.DockerImage != "" {
-		payload["dockerImage"] = input.DockerImage
-	}
-	if input.Username != "" {
-		payload["username"] = input.Username
-	}
-	if input.Password != "" {
-		payload["password"] = input.Password
-	}
-	if input.RegistryUrl != "" {
-		payload["registryUrl"] = input.RegistryUrl
+		"dockerImage":   input.DockerImage,
+		"username":      input.Username,
+		"password":      input.Password,
+		"registryUrl":   input.RegistryUrl,
 	}
 	if input.RegistryId != "" {
 		payload["registryId"] = input.RegistryId
