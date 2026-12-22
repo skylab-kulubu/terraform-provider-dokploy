@@ -99,7 +99,7 @@ resource "dokploy_redis" "external" {
 - `detach_dokploy_network` (Boolean) Do not attach the instance to the default dokploy-network on deploy. Read from Dokploy when not set.
 - `docker_image` (String) Docker image to use for Redis (defaults to official Redis image).
 - `endpoint_spec_swarm` (String) Endpoint specification for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
-- `env` (String) Environment variables for the Redis container.
+- `env` (String, Sensitive) Environment variables for the Redis container. Read from Dokploy when not set.
 - `external_port` (Number) External port to expose the Redis instance.
 - `health_check_swarm` (String) Health check for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
 - `labels_swarm` (String) Service labels for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
@@ -132,11 +132,11 @@ Import is supported using the following syntax:
 terraform import dokploy_redis.cache "redis-id-123"
 ```
 
-~> **Note:** When importing, you must set `app_name_prefix` in your configuration. Since the prefix cannot be determined from the imported state, set it to a placeholder value or the base part of the `app_name` before the suffix.
+~> **Note:** After an import `app_name_prefix` is the `app_name` without Dokploy's suffix. Use that value, or the full `app_name`, in your configuration.
 
 ## Notes
 
 - The `app_name_prefix` you provide will have a random suffix appended by Dokploy to create the final `app_name` (e.g., `myredis` becomes `myredis-abc123`).
 - The computed `app_name` attribute contains the full name with the server-generated suffix. Use this when referencing the Redis instance from other services.
-- Changing `app_name_prefix` will force recreation of the Redis instance.
+- Changing `app_name_prefix` of an existing instance is an error. The provider never replaces a Redis instance because of its name, since that would delete the data.
 - Redis password is required and should be stored securely using Terraform variables or a secrets manager.

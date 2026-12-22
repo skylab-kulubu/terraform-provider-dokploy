@@ -29,7 +29,7 @@ resource "dokploy_domain" "myapp" {
 ### Optional
 
 - `application_id` (String)
-- `certificate_type` (String) Certificate type: 'none', 'letsencrypt'. Defaults to 'letsencrypt' when https is true.
+- `certificate_type` (String) Certificate type: 'none', 'letsencrypt' or 'custom'. Read from Dokploy when not set; when https is switched on, the default is 'letsencrypt'.
 - `compose_id` (String)
 - `custom_cert_resolver` (String) Traefik certificate resolver for certificate_type 'custom'. Read from Dokploy when not set.
 - `custom_entrypoint` (String) Traefik entrypoint to use instead of the default ones. Read from Dokploy when not set.
@@ -37,7 +37,7 @@ resource "dokploy_domain" "myapp" {
 - `forward_auth_enabled` (Boolean) Protect the domain with Dokploy's forward authentication. Read from Dokploy when not set.
 - `generate_traefik_me` (Boolean) If true, generates a traefik.me domain for the application.
 - `host` (String)
-- `https` (Boolean) Enable HTTPS for the domain.
+- `https` (Boolean) Enable HTTPS for the domain. Read from Dokploy when not set; a new domain uses HTTPS.
 - `internal_path` (String) Path the application receives requests on, starting with '/'. Read from Dokploy when not set.
 - `middlewares` (List of String) Traefik middlewares of the domain's router, in order. Read from Dokploy when not set.
 - `path` (String)
