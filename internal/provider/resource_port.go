@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
@@ -139,6 +140,10 @@ func (r *PortResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 
 	port, err := r.client.GetPort(state.ID.ValueString())
 	if err != nil {
+		if r.client.PortDeleted(state.ID.ValueString(), state.ApplicationID.ValueString()) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		resp.Diagnostics.AddError("Error reading port", err.Error())
 		return
 	}
@@ -194,6 +199,9 @@ func (r *PortResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 
 	err := r.client.DeletePort(state.ID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			return
+		}
 		resp.Diagnostics.AddError("Error deleting port", err.Error())
 		return
 	}

@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
@@ -142,6 +143,10 @@ func (r *RegistryResource) Read(ctx context.Context, req resource.ReadRequest, r
 
 	registry, err := r.client.GetRegistry(state.ID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		resp.Diagnostics.AddError("Error reading registry", err.Error())
 		return
 	}
@@ -208,6 +213,9 @@ func (r *RegistryResource) Delete(ctx context.Context, req resource.DeleteReques
 
 	err := r.client.DeleteRegistry(state.ID.ValueString())
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			return
+		}
 		resp.Diagnostics.AddError("Error deleting registry", err.Error())
 		return
 	}
