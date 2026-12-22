@@ -2,8 +2,8 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -113,7 +113,7 @@ func (r *EnvironmentVariablesResource) Read(ctx context.Context, req resource.Re
 
 	app, err := r.client.GetApplication(state.ApplicationID.ValueString())
 	if err != nil {
-		if strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "404") {
+		if errors.Is(err, client.ErrNotFound) {
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -185,7 +185,7 @@ func (r *EnvironmentVariablesResource) Delete(ctx context.Context, req resource.
 	}, state.CreateEnvFile.ValueBoolPointer())
 
 	if err != nil {
-		if strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "404") {
+		if errors.Is(err, client.ErrNotFound) {
 			return
 		}
 		resp.Diagnostics.AddError("Error deleting environment variables", err.Error())

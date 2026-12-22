@@ -3,8 +3,8 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -1033,7 +1033,7 @@ func (r *ApplicationResource) Read(ctx context.Context, req resource.ReadRequest
 
 	app, err := r.client.GetApplication(state.ID.ValueString())
 	if err != nil {
-		if strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "404") {
+		if errors.Is(err, client.ErrNotFound) {
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -1095,16 +1095,21 @@ func (r *ApplicationResource) Update(ctx context.Context, req resource.UpdateReq
 		}
 	}
 
-	// 3. Update source provider settings based on source_type
-	if err := r.saveSourceProvider(appID, &plan); err != nil {
-		resp.Diagnostics.AddError("Error saving source provider", err.Error())
-		return
+	// 3. Update the source provider and the environment, each only if it changed: a release may have written a newer
+	// image or environment after the plan was made, and sending the unchanged value again would undo it.
+	if anyChanged(sourceProviderValues(sourceType, &plan), sourceProviderValues(sourceType, &state)) {
+		if err := r.saveSourceProvider(appID, &plan); err != nil {
+			resp.Diagnostics.AddError("Error saving source provider", err.Error())
+			return
+		}
 	}
 
 	// 4. Update environment if changed
-	if err := r.saveEnvironment(appID, &plan); err != nil {
-		resp.Diagnostics.AddError("Error saving environment", err.Error())
-		return
+	if anyChanged(environmentValues(&plan), environmentValues(&state)) {
+		if err := r.saveEnvironment(appID, &plan); err != nil {
+			resp.Diagnostics.AddError("Error saving environment", err.Error())
+			return
+		}
 	}
 
 	// 5. Update the Traefik config if it changed. Dokploy writes the routes of dokploy_domain into the same file, so
@@ -1142,8 +1147,7 @@ func (r *ApplicationResource) Delete(ctx context.Context, req resource.DeleteReq
 
 	err := r.client.DeleteApplication(state.ID.ValueString())
 	if err != nil {
-		errStr := strings.ToLower(err.Error())
-		if strings.Contains(errStr, "not found") || strings.Contains(errStr, "not_found") || strings.Contains(errStr, "404") {
+		if errors.Is(err, client.ErrNotFound) {
 			// Resource already deleted, that's fine
 			return
 		}
@@ -1277,6 +1281,45 @@ func (r *ApplicationResource) saveBuildType(appID string, plan *ApplicationResou
 	return r.client.SaveBuildType(input)
 }
 
+// sourceProviderValues are the values that saveSourceProvider sends for the source type.
+func sourceProviderValues(sourceType string, m *ApplicationResourceModel) []attr.Value {
+	switch sourceType {
+	case "github":
+		return []attr.Value{m.SourceType, m.GithubRepository, m.Repository, m.GithubOwner, m.Owner, m.GithubBranch, m.Branch,
+			m.GithubBuildPath, m.BuildPath, m.GithubId, m.TriggerType, m.EnableSubmodules}
+	case "gitlab":
+		return []attr.Value{m.SourceType, m.GitlabId, m.GitlabProjectId, m.GitlabRepository, m.GitlabOwner, m.GitlabBranch,
+			m.GitlabBuildPath, m.GitlabPathNamespace, m.EnableSubmodules}
+	case "bitbucket":
+		return []attr.Value{m.SourceType, m.BitbucketId, m.BitbucketRepository, m.BitbucketOwner, m.BitbucketBranch,
+			m.BitbucketBuildPath, m.EnableSubmodules}
+	case "gitea":
+		return []attr.Value{m.SourceType, m.GiteaId, m.GiteaRepository, m.GiteaOwner, m.GiteaBranch, m.GiteaBuildPath,
+			m.EnableSubmodules}
+	case "git":
+		return []attr.Value{m.SourceType, m.CustomGitUrl, m.CustomGitBranch, m.CustomGitBuildPath, m.CustomGitSSHKeyID,
+			m.EnableSubmodules, m.WatchPaths}
+	case "docker":
+		return []attr.Value{m.SourceType, m.DockerImage, m.Username, m.Password, m.RegistryUrl}
+	}
+	return nil
+}
+
+// environmentValues are the values that saveEnvironment sends.
+func environmentValues(m *ApplicationResourceModel) []attr.Value {
+	return []attr.Value{m.Env, m.BuildArgs, m.BuildSecrets, m.CreateEnvFile}
+}
+
+// anyChanged reports whether a planned value differs from the state. An unknown value was not configured.
+func anyChanged(plan, state []attr.Value) bool {
+	for i, v := range plan {
+		if !v.IsUnknown() && !v.Equal(state[i]) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *ApplicationResource) saveSourceProvider(appID string, plan *ApplicationResourceModel) error {
 	sourceType := plan.SourceType.ValueString()
 
@@ -1357,6 +1400,12 @@ func (r *ApplicationResource) saveSourceProvider(appID string, plan *Application
 		return r.client.SaveGiteaProvider(input)
 
 	case "git":
+		watchPaths := []string{}
+		if !plan.WatchPaths.IsNull() && !plan.WatchPaths.IsUnknown() {
+			if diags := plan.WatchPaths.ElementsAs(context.Background(), &watchPaths, false); diags.HasError() {
+				return fmt.Errorf("invalid watch_paths")
+			}
+		}
 		input := client.SaveGitProviderInput{
 			ApplicationID:      appID,
 			CustomGitUrl:       plan.CustomGitUrl.ValueString(),
@@ -1364,6 +1413,7 @@ func (r *ApplicationResource) saveSourceProvider(appID string, plan *Application
 			CustomGitBuildPath: plan.CustomGitBuildPath.ValueString(),
 			CustomGitSSHKeyId:  plan.CustomGitSSHKeyID.ValueString(),
 			EnableSubmodules:   plan.EnableSubmodules.ValueBool(),
+			WatchPaths:         watchPaths,
 		}
 		return r.client.SaveGitProvider(input)
 
@@ -1586,19 +1636,16 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 		}
 	}
 
-	// Docker fields
-	if app.DockerImage != "" {
-		plan.DockerImage = types.StringValue(app.DockerImage)
-	}
-	if app.RegistryUrl != "" {
-		plan.RegistryUrl = types.StringValue(app.RegistryUrl)
-	}
+	// docker_image and registry_url stay as planned: Dokploy may already have the image of a later release, and a value
+	// other than the planned one fails the apply. The next refresh reads it.
 	if app.RegistryId != "" {
 		plan.RegistryId = types.StringValue(app.RegistryId)
 	}
 
 	// Update all computed fields from API response
-	plan.CreateEnvFile = types.BoolValue(app.CreateEnvFile)
+	if plan.CreateEnvFile.IsUnknown() {
+		plan.CreateEnvFile = types.BoolValue(app.CreateEnvFile)
+	}
 	plan.Enabled = types.BoolValue(app.Enabled)
 	plan.HerokuVersion = types.StringValue(app.HerokuVersion)
 	plan.RailpackVersion = types.StringValue(app.RailpackVersion)
