@@ -10,7 +10,9 @@ import (
 
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -183,5 +185,55 @@ func TestDomainCreateDisabledAndUpdate(t *testing.T) {
 	}
 	if row["enabled"] != true || !reflect.DeepEqual(row["middlewares"], []any{"auth@file"}) {
 		t.Fatalf("update not stored: %v", row)
+	}
+}
+
+// domain.update takes all of these together, so a value left unknown in the plan would be sent empty.
+func TestDomainKeepsUnconfiguredValues(t *testing.T) {
+	s := resourceSchema(t, &DomainResource{})
+	for _, name := range []string{"service_name", "path", "certificate_type"} {
+		if a, ok := s.Attributes[name].(schema.StringAttribute); !ok || len(a.PlanModifiers) == 0 {
+			t.Errorf("%s: want UseStateForUnknown", name)
+		}
+	}
+	if a, ok := s.Attributes["port"].(schema.Int64Attribute); !ok || len(a.PlanModifiers) == 0 {
+		t.Error("port: want UseStateForUnknown")
+	}
+	if a, ok := s.Attributes["https"].(schema.BoolAttribute); !ok || len(a.PlanModifiers) == 0 {
+		t.Error("https: want UseStateForUnknown")
+	}
+}
+
+// A certificate type that is not configured is kept, except when https changes.
+func TestDomainCertificateTypeFollowsHTTPS(t *testing.T) {
+	ctx := t.Context()
+	r := &DomainResource{}
+	s := resourceSchema(t, r)
+	object := func(https bool, certificate any) tftypes.Value {
+		return objectWith(t, s, map[string]tftypes.Value{"id": tftypes.NewValue(tftypes.String, "d-1"),
+			"https": tftypes.NewValue(tftypes.Bool, https), "certificate_type": tftypes.NewValue(tftypes.String, certificate)})
+	}
+	for _, c := range []struct {
+		name        string
+		https       bool
+		configured  any
+		wantUnknown bool
+	}{
+		{"https unchanged", false, nil, false},
+		{"https switched on", true, nil, true},
+		{"configured type wins", true, "none", false},
+	} {
+		req := resource.ModifyPlanRequest{
+			Config: tfsdk.Config{Schema: s, Raw: object(c.https, c.configured)},
+			Plan:   tfsdk.Plan{Schema: s, Raw: object(c.https, "none")},
+			State:  tfsdk.State{Schema: s, Raw: object(false, "none")},
+		}
+		resp := &resource.ModifyPlanResponse{Plan: req.Plan}
+		r.ModifyPlan(ctx, req, resp)
+		var got types.String
+		resp.Diagnostics.Append(resp.Plan.GetAttribute(ctx, path.Root("certificate_type"), &got)...)
+		if resp.Diagnostics.HasError() || got.IsUnknown() != c.wantUnknown {
+			t.Errorf("%s: certificate_type = %v, want unknown = %v (%v)", c.name, got, c.wantUnknown, resp.Diagnostics)
+		}
 	}
 }

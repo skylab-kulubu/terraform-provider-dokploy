@@ -2473,6 +2473,18 @@ type Domain struct {
 	Enabled            *bool    `json:"enabled"` // domain.update only; a new domain is always enabled
 }
 
+// certificateType is the given certificate type, or the default for the HTTPS setting.
+func (d Domain) certificateType() string {
+	switch {
+	case d.CertificateType != "":
+		return d.CertificateType
+	case d.HTTPS:
+		return "letsencrypt"
+	default:
+		return "none"
+	}
+}
+
 // addSettings puts the settings that are not nil into a domain.create or domain.update payload.
 func (d Domain) addSettings(payload map[string]interface{}) {
 	if d.InternalPath != nil {
@@ -2502,16 +2514,7 @@ func (c *DokployClient) CreateDomain(domain Domain) (*Domain, error) {
 		"port":  domain.Port,
 		"https": domain.HTTPS,
 	}
-	// Set certificate type based on HTTPS setting
-	if domain.HTTPS {
-		if domain.CertificateType != "" {
-			payload["certificateType"] = domain.CertificateType
-		} else {
-			payload["certificateType"] = "letsencrypt"
-		}
-	} else {
-		payload["certificateType"] = "none"
-	}
+	payload["certificateType"] = domain.certificateType()
 	if domain.ApplicationID != "" {
 		payload["applicationId"] = domain.ApplicationID
 	}
@@ -2598,16 +2601,7 @@ func (c *DokployClient) UpdateDomain(domain Domain) (*Domain, error) {
 		"https":       domain.HTTPS,
 		"serviceName": domain.ServiceName,
 	}
-	// Set certificate type based on HTTPS setting
-	if domain.HTTPS {
-		if domain.CertificateType != "" {
-			payload["certificateType"] = domain.CertificateType
-		} else {
-			payload["certificateType"] = "letsencrypt"
-		}
-	} else {
-		payload["certificateType"] = "none"
-	}
+	payload["certificateType"] = domain.certificateType()
 	domain.addSettings(payload)
 	if domain.Enabled != nil {
 		payload["enabled"] = *domain.Enabled
