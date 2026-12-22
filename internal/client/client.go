@@ -711,41 +711,23 @@ func (c *DokployClient) DeleteEnvironment(id string) error {
 
 // --- Application ---
 
-// StringOrStringSlice round-trips a value that Dokploy may return as either a
-// JSON string or a JSON array of strings. Dokploy's application.one returns
-// `args` as a string when the user wrote a single command line, but as an
-// array when they split command/args (common for celery worker/beat). The
-// provider only ever needs to write a single string back, so MarshalJSON
-// always emits a string; UnmarshalJSON tolerates both shapes (joining array
-// elements with single spaces) plus null and the empty string.
-type StringOrStringSlice string
+// StringList is a list of strings that older Dokploy releases may also return as a single string.
+type StringList []string
 
-func (s *StringOrStringSlice) UnmarshalJSON(data []byte) error {
-	if len(data) == 0 || string(data) == "null" {
-		*s = ""
-		return nil
-	}
-	if data[0] == '"' {
-		var str string
-		if err := json.Unmarshal(data, &str); err != nil {
+// UnmarshalJSON accepts an array, a string (a list of one) and null.
+func (l *StringList) UnmarshalJSON(data []byte) error {
+	var one string
+	if len(data) > 0 && data[0] == '"' {
+		if err := json.Unmarshal(data, &one); err != nil {
 			return err
 		}
-		*s = StringOrStringSlice(str)
-		return nil
-	}
-	if data[0] == '[' {
-		var parts []string
-		if err := json.Unmarshal(data, &parts); err != nil {
-			return err
+		*l = nil
+		if one != "" {
+			*l = StringList{one}
 		}
-		*s = StringOrStringSlice(strings.Join(parts, " "))
 		return nil
 	}
-	return fmt.Errorf("StringOrStringSlice: unexpected JSON token %q", string(data))
-}
-
-func (s StringOrStringSlice) MarshalJSON() ([]byte, error) {
-	return json.Marshal(string(s))
+	return json.Unmarshal(data, (*[]string)(l))
 }
 
 type Application struct {
@@ -828,42 +810,42 @@ type Application struct {
 
 	// Runtime configuration (application.update)
 	// Note: The API accepts and returns memoryLimit/memoryReservation/cpuLimit/cpuReservation as strings
-	AutoDeploy        bool                `json:"autoDeploy"`
-	Replicas          int                 `json:"replicas"`
-	MemoryLimit       json.Number         `json:"memoryLimit"`
-	MemoryReservation json.Number         `json:"memoryReservation"`
-	CpuLimit          json.Number         `json:"cpuLimit"`
-	CpuReservation    json.Number         `json:"cpuReservation"`
-	Command           string              `json:"command"`
-	Args              StringOrStringSlice `json:"args"`
-	EntryPoint        string              `json:"entrypoint"`
+	AutoDeploy        bool        `json:"autoDeploy"`
+	Replicas          int         `json:"replicas"`
+	MemoryLimit       json.Number `json:"memoryLimit"`
+	MemoryReservation json.Number `json:"memoryReservation"`
+	CpuLimit          json.Number `json:"cpuLimit"`
+	CpuReservation    json.Number `json:"cpuReservation"`
+	Command           string      `json:"command"`
+	Args              StringList  `json:"args"`
+	EntryPoint        string      `json:"entrypoint"`
 
 	// Docker Swarm configuration
-	HealthCheckSwarm     map[string]interface{}   `json:"healthCheckSwarm"`
-	RestartPolicySwarm   map[string]interface{}   `json:"restartPolicySwarm"`
-	PlacementSwarm       map[string]interface{}   `json:"placementSwarm"`
-	UpdateConfigSwarm    map[string]interface{}   `json:"updateConfigSwarm"`
-	RollbackConfigSwarm  map[string]interface{}   `json:"rollbackConfigSwarm"`
-	ModeSwarm            map[string]interface{}   `json:"modeSwarm"`
-	LabelsSwarm          map[string]interface{}   `json:"labelsSwarm"`
-	NetworkSwarm         []map[string]interface{} `json:"networkSwarm"`
-	StopGracePeriodSwarm *int64                   `json:"stopGracePeriodSwarm"`
-	EndpointSpecSwarm    map[string]interface{}   `json:"endpointSpecSwarm"`
+	HealthCheckSwarm     json.RawMessage `json:"healthCheckSwarm"`
+	RestartPolicySwarm   json.RawMessage `json:"restartPolicySwarm"`
+	PlacementSwarm       json.RawMessage `json:"placementSwarm"`
+	UpdateConfigSwarm    json.RawMessage `json:"updateConfigSwarm"`
+	RollbackConfigSwarm  json.RawMessage `json:"rollbackConfigSwarm"`
+	ModeSwarm            json.RawMessage `json:"modeSwarm"`
+	LabelsSwarm          json.RawMessage `json:"labelsSwarm"`
+	NetworkSwarm         json.RawMessage `json:"networkSwarm"`
+	StopGracePeriodSwarm *int64          `json:"stopGracePeriodSwarm"`
+	EndpointSpecSwarm    json.RawMessage `json:"endpointSpecSwarm"`
 
 	// Preview deployments (application.update)
-	IsPreviewDeploymentsActive            bool   `json:"isPreviewDeploymentsActive"`
-	PreviewEnv                            string `json:"previewEnv"`
-	PreviewBuildArgs                      string `json:"previewBuildArgs"`
-	PreviewBuildSecrets                   string `json:"previewBuildSecrets"`
-	PreviewLabels                         string `json:"previewLabels"`
-	PreviewWildcard                       string `json:"previewWildcard"`
-	PreviewPort                           int64  `json:"previewPort"`
-	PreviewHttps                          bool   `json:"previewHttps"`
-	PreviewPath                           string `json:"previewPath"`
-	PreviewCertificateType                string `json:"previewCertificateType"`
-	PreviewCustomCertResolver             string `json:"previewCustomCertResolver"`
-	PreviewLimit                          int64  `json:"previewLimit"`
-	PreviewRequireCollaboratorPermissions bool   `json:"previewRequireCollaboratorPermissions"`
+	IsPreviewDeploymentsActive            bool     `json:"isPreviewDeploymentsActive"`
+	PreviewEnv                            string   `json:"previewEnv"`
+	PreviewBuildArgs                      string   `json:"previewBuildArgs"`
+	PreviewBuildSecrets                   string   `json:"previewBuildSecrets"`
+	PreviewLabels                         []string `json:"previewLabels"`
+	PreviewWildcard                       string   `json:"previewWildcard"`
+	PreviewPort                           int64    `json:"previewPort"`
+	PreviewHttps                          bool     `json:"previewHttps"`
+	PreviewPath                           string   `json:"previewPath"`
+	PreviewCertificateType                string   `json:"previewCertificateType"`
+	PreviewCustomCertResolver             string   `json:"previewCustomCertResolver"`
+	PreviewLimit                          int64    `json:"previewLimit"`
+	PreviewRequireCollaboratorPermissions bool     `json:"previewRequireCollaboratorPermissions"`
 
 	// Rollback configuration
 	RollbackActive     bool   `json:"rollbackActive"`
@@ -957,8 +939,8 @@ func (c *DokployClient) GetApplication(id string) (*Application, error) {
 }
 
 // UpdateApplicationGeneral updates the general application settings.
-// Corresponds to application.update endpoint for general fields.
-func (c *DokployClient) UpdateApplicationGeneral(app Application) (*Application, error) {
+// Corresponds to application.update endpoint for general fields. settings holds further fields by their API name.
+func (c *DokployClient) UpdateApplicationGeneral(app Application, settings map[string]any) (*Application, error) {
 	payload := map[string]interface{}{
 		"applicationId": app.ID,
 	}
@@ -1013,6 +995,9 @@ func (c *DokployClient) UpdateApplicationGeneral(app Application) (*Application,
 	if app.DetachDokployNetwork != nil {
 		payload["detachDokployNetwork"] = *app.DetachDokployNetwork
 	}
+	for name, value := range settings {
+		payload[name] = value
+	}
 
 	resp, err := c.doRequest("POST", "application.update", payload)
 	if err != nil {
@@ -1032,17 +1017,11 @@ func (c *DokployClient) UpdateApplicationGeneral(app Application) (*Application,
 	return &result, nil
 }
 
-// UpdateApplication is kept for backward compatibility.
-// It calls UpdateApplicationGeneral.
-func (c *DokployClient) UpdateApplication(app Application) (*Application, error) {
-	return c.UpdateApplicationGeneral(app)
-}
-
 func (c *DokployClient) DeleteApplication(id string) error {
 	payload := map[string]string{
 		"applicationId": id,
 	}
-	_, err := c.doRequest("POST", "application.remove", payload)
+	_, err := c.doRequest("POST", "application.delete", payload)
 	return err
 }
 
@@ -1173,22 +1152,35 @@ func (c *DokployClient) ListApplicationsByEnvironment(environmentID string) ([]A
 	return env.Applications, nil
 }
 
+// SaveBuildTypeInput contains the parameters for configuring the build type.
+type SaveBuildTypeInput struct {
+	ApplicationID     string
+	BuildType         string
+	Dockerfile        string
+	DockerContextPath string
+	DockerBuildStage  string
+	PublishDirectory  string
+	HerokuVersion     string
+	RailpackVersion   string
+	IsStaticSpa       *bool // Not sent when nil.
+}
+
 // SaveBuildType configures the build type settings for an application.
 // Corresponds to application.saveBuildType endpoint.
-func (c *DokployClient) SaveBuildType(appID string, buildType string, dockerfile string, dockerContextPath string, dockerBuildStage string, publishDirectory string) error {
-	// The API requires all these fields to be present as strings (even if
-	// empty). Recent Dokploy releases tightened the Zod schema so
-	// herokuVersion and railpackVersion are nonoptional; send them as empty
-	// strings (the UI's default for an app that hasn't pinned a version).
+func (c *DokployClient) SaveBuildType(input SaveBuildTypeInput) error {
+	// The API requires all these fields to be present as strings, even if empty.
 	payload := map[string]interface{}{
-		"applicationId":     appID,
-		"buildType":         buildType,
-		"dockerfile":        dockerfile,
-		"dockerContextPath": dockerContextPath,
-		"dockerBuildStage":  dockerBuildStage,
-		"publishDirectory":  publishDirectory,
-		"herokuVersion":     "",
-		"railpackVersion":   "",
+		"applicationId":     input.ApplicationID,
+		"buildType":         input.BuildType,
+		"dockerfile":        input.Dockerfile,
+		"dockerContextPath": input.DockerContextPath,
+		"dockerBuildStage":  input.DockerBuildStage,
+		"publishDirectory":  input.PublishDirectory,
+		"herokuVersion":     input.HerokuVersion,
+		"railpackVersion":   input.RailpackVersion,
+	}
+	if input.IsStaticSpa != nil {
+		payload["isStaticSpa"] = *input.IsStaticSpa
 	}
 
 	_, err := c.doRequest("POST", "application.saveBuildType", payload)
@@ -1453,23 +1445,15 @@ type SaveDockerProviderInput struct {
 }
 
 // SaveDockerProvider configures the docker provider settings for an application.
-// Corresponds to application.saveDockerProvider endpoint.
+// Corresponds to application.saveDockerProvider endpoint. Dokploy rejects the request when username, password or
+// registryUrl is missing; empty strings mean an anonymous pull.
 func (c *DokployClient) SaveDockerProvider(input SaveDockerProviderInput) error {
 	payload := map[string]interface{}{
 		"applicationId": input.ApplicationID,
-	}
-
-	if input.DockerImage != "" {
-		payload["dockerImage"] = input.DockerImage
-	}
-	if input.Username != "" {
-		payload["username"] = input.Username
-	}
-	if input.Password != "" {
-		payload["password"] = input.Password
-	}
-	if input.RegistryUrl != "" {
-		payload["registryUrl"] = input.RegistryUrl
+		"dockerImage":   input.DockerImage,
+		"username":      input.Username,
+		"password":      input.Password,
+		"registryUrl":   input.RegistryUrl,
 	}
 	if input.RegistryId != "" {
 		payload["registryId"] = input.RegistryId
@@ -2481,6 +2465,18 @@ type Domain struct {
 	Enabled            *bool    `json:"enabled"` // domain.update only; a new domain is always enabled
 }
 
+// certificateType is the given certificate type, or the default for the HTTPS setting.
+func (d Domain) certificateType() string {
+	switch {
+	case d.CertificateType != "":
+		return d.CertificateType
+	case d.HTTPS:
+		return "letsencrypt"
+	default:
+		return "none"
+	}
+}
+
 // addSettings puts the settings that are not nil into a domain.create or domain.update payload.
 func (d Domain) addSettings(payload map[string]interface{}) {
 	if d.InternalPath != nil {
@@ -2510,16 +2506,7 @@ func (c *DokployClient) CreateDomain(domain Domain) (*Domain, error) {
 		"port":  domain.Port,
 		"https": domain.HTTPS,
 	}
-	// Set certificate type based on HTTPS setting
-	if domain.HTTPS {
-		if domain.CertificateType != "" {
-			payload["certificateType"] = domain.CertificateType
-		} else {
-			payload["certificateType"] = "letsencrypt"
-		}
-	} else {
-		payload["certificateType"] = "none"
-	}
+	payload["certificateType"] = domain.certificateType()
 	if domain.ApplicationID != "" {
 		payload["applicationId"] = domain.ApplicationID
 	}
@@ -2571,7 +2558,7 @@ func (c *DokployClient) DeleteDomain(id string) error {
 	payload := map[string]string{
 		"domainId": id,
 	}
-	_, err := c.doRequest("POST", "domain.remove", payload)
+	_, err := c.doRequest("POST", "domain.delete", payload)
 	return err
 }
 
@@ -2606,16 +2593,7 @@ func (c *DokployClient) UpdateDomain(domain Domain) (*Domain, error) {
 		"https":       domain.HTTPS,
 		"serviceName": domain.ServiceName,
 	}
-	// Set certificate type based on HTTPS setting
-	if domain.HTTPS {
-		if domain.CertificateType != "" {
-			payload["certificateType"] = domain.CertificateType
-		} else {
-			payload["certificateType"] = "letsencrypt"
-		}
-	} else {
-		payload["certificateType"] = "none"
-	}
+	payload["certificateType"] = domain.certificateType()
 	domain.addSettings(payload)
 	if domain.Enabled != nil {
 		payload["enabled"] = *domain.Enabled
@@ -2672,9 +2650,10 @@ func (c *DokployClient) UpdateApplicationEnv(appID string, updateFn func(envMap 
 		payload := map[string]interface{}{
 			"applicationId": appID,
 			"env":           newEnvStr,
-			"buildArgs":     "",
-			"buildSecrets":  "",
-			"createEnvFile": false,
+			// The endpoint requires every field, so the ones this call does not change are sent back as they are.
+			"buildArgs":     app.BuildArgs,
+			"buildSecrets":  app.BuildSecrets,
+			"createEnvFile": app.CreateEnvFile,
 		}
 		if createEnvFile != nil {
 			payload["createEnvFile"] = *createEnvFile

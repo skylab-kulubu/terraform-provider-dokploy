@@ -17,7 +17,7 @@ Manages a PostgreSQL database instance in Dokploy.
 
 ### Required
 
-- `app_name` (String) Application name prefix for the PostgreSQL instance. Dokploy will append a random suffix.
+- `app_name` (String) Application name prefix for the PostgreSQL instance. Dokploy will append a random suffix. On import it is the full app name. It only names a new instance: changing it on an existing one is an error, because replacing the instance would delete its data.
 - `database_name` (String) Name of the database to create.
 - `database_user` (String) Database user name.
 - `environment_id` (String) ID of the environment to deploy the PostgreSQL instance in.
@@ -34,7 +34,7 @@ Manages a PostgreSQL database instance in Dokploy.
 - `detach_dokploy_network` (Boolean) Do not attach the instance to the default dokploy-network on deploy. Read from Dokploy when not set.
 - `docker_image` (String) Docker image to use (defaults to postgres:15).
 - `endpoint_spec_swarm` (String) Endpoint specification for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
-- `env` (String) Environment variables for the container.
+- `env` (String, Sensitive) Environment variables for the container. Read from Dokploy when not set.
 - `external_port` (Number) External port to expose the PostgreSQL instance.
 - `health_check_swarm` (String) Health check for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.
 - `labels_swarm` (String) Service labels for Docker Swarm in JSON format. jsonencode(null) clears it. Read from Dokploy when not set.

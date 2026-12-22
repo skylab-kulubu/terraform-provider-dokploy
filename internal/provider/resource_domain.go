@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -18,6 +19,7 @@ import (
 
 var _ resource.Resource = &DomainResource{}
 var _ resource.ResourceWithImportState = &DomainResource{}
+var _ resource.ResourceWithModifyPlan = &DomainResource{}
 
 func NewDomainResource() resource.Resource {
 	return &DomainResource{}
@@ -75,9 +77,14 @@ func (r *DomainResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
+			// Every setting keeps its value in Dokploy when it is not configured: domain.update takes them all together, so
+			// one left unknown would be sent empty and, for example, turn HTTPS off.
 			"service_name": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"host": schema.StringAttribute{
 				Optional: true,
@@ -90,20 +97,32 @@ func (r *DomainResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"path": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"port": schema.Int64Attribute{
 				Optional: true,
 				Computed: true,
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 			"https": schema.BoolAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Enable HTTPS for the domain.",
+				Description: "Enable HTTPS for the domain. Read from Dokploy when not set; a new domain uses HTTPS.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"certificate_type": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Certificate type: 'none', 'letsencrypt'. Defaults to 'letsencrypt' when https is true.",
+				Description: "Certificate type: 'none', 'letsencrypt' or 'custom'. Read from Dokploy when not set; when https is switched on, the default is 'letsencrypt'.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"generate_traefik_me": schema.BoolAttribute{
 				Optional:    true,
@@ -481,4 +500,21 @@ func (r *DomainResource) ImportState(ctx context.Context, req resource.ImportSta
 		)
 		return
 	}
+}
+
+// ModifyPlan drops the kept certificate_type when https changes and none is configured: the old certificate type belongs
+// to the old https value, so the new one gets the default again.
+func (r *DomainResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	var configured types.String
+	var planned, current types.Bool
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("certificate_type"), &configured)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("https"), &planned)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("https"), &current)...)
+	if resp.Diagnostics.HasError() || !configured.IsNull() || planned.Equal(current) {
+		return
+	}
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("certificate_type"), types.StringUnknown())...)
 }

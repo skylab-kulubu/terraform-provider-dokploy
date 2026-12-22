@@ -9,6 +9,7 @@ import (
 	"github.com/ahmedali6/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -25,6 +26,7 @@ import (
 
 var _ resource.Resource = &ApplicationResource{}
 var _ resource.ResourceWithImportState = &ApplicationResource{}
+var _ resource.ResourceWithModifyPlan = &ApplicationResource{}
 
 func NewApplicationResource() resource.Resource {
 	return &ApplicationResource{}
@@ -122,7 +124,7 @@ type ApplicationResourceModel struct {
 	CpuLimit          types.Int64  `tfsdk:"cpu_limit"`
 	CpuReservation    types.Int64  `tfsdk:"cpu_reservation"`
 	Command           types.String `tfsdk:"command"`
-	Args              types.String `tfsdk:"args"`
+	Args              types.List   `tfsdk:"args"`
 
 	// Preview deployments
 	IsPreviewDeploymentsActive            types.Bool   `tfsdk:"preview_deployments_enabled"`
@@ -221,7 +223,7 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"server_id": schema.StringAttribute{
 				Optional:    true,
-				Description: "Server ID to deploy the application to. If not specified, deploys to the default server.",
+				Description: "Server ID to deploy the application to. If not specified, deploys to the default server. Dokploy cannot move an existing application to another server, so changing it is an error.",
 			},
 
 			// Source type
@@ -508,16 +510,25 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Computed:    true,
 				Description: "Heroku buildpack version (for heroku_buildpacks build type).",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"railpack_version": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
 				Description: "Railpack version (for railpack build type).",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"is_static_spa": schema.BoolAttribute{
 				Optional:    true,
 				Computed:    true,
 				Description: "Whether the static build is a Single Page Application.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Environment settings
@@ -552,6 +563,9 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Computed:    true,
 				Description: "Create a .env file in the container.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Runtime configuration
@@ -559,6 +573,9 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Computed:    true,
 				Description: "Enable automatic deployment on Git push.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"replicas": schema.Int64Attribute{
 				Optional:    true,
@@ -588,9 +605,14 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Description: "Custom command to run (overrides Dockerfile CMD).",
 			},
-			"args": schema.StringAttribute{
+			"args": schema.ListAttribute{
 				Optional:    true,
-				Description: "Arguments to pass to the command.",
+				Computed:    true,
+				ElementType: types.StringType,
+				Description: "Arguments to pass to the command. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Preview deployments
@@ -598,6 +620,9 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Computed:    true,
 				Description: "Enable preview deployments for pull requests.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"preview_env": schema.StringAttribute{
 				Optional:    true,
@@ -639,23 +664,35 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Computed:    true,
 				Description: "Port for preview deployment containers.",
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 			"preview_https": schema.BoolAttribute{
 				Optional:    true,
 				Computed:    true,
 				Description: "Enable HTTPS for preview deployments.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"preview_path": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
 				Description: "Path prefix for preview deployment URLs.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"preview_certificate_type": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Certificate type for preview deployments: letsencrypt, none.",
+				Description: "Certificate type for preview deployments: letsencrypt, none or custom (with preview_custom_cert_resolver).",
 				Validators: []validator.String{
-					stringvalidator.OneOf("letsencrypt", "none"),
+					stringvalidator.OneOf("letsencrypt", "none", "custom"),
+				},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
 			"preview_custom_cert_resolver": schema.StringAttribute{
@@ -666,11 +703,17 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Computed:    true,
 				Description: "Maximum number of concurrent preview deployments.",
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 			"preview_require_collaborator_permissions": schema.BoolAttribute{
 				Optional:    true,
 				Computed:    true,
 				Description: "Require collaborator permissions to create preview deployments.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Rollback configuration
@@ -678,6 +721,9 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Computed:    true,
 				Description: "Enable rollback capability.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"rollback_registry_id": schema.StringAttribute{
 				Optional:    true,
@@ -707,6 +753,9 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional:    true,
 				Computed:    true,
 				Description: "Whether the application is enabled.",
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Deployment options
@@ -724,49 +773,102 @@ func (r *ApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest
 			// Docker Swarm configuration
 			"health_check_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Health check configuration for Docker Swarm mode (JSON format).",
+				Computed:    true,
+				Description: "Health check configuration for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"restart_policy_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Restart policy configuration for Docker Swarm mode (JSON format).",
+				Computed:    true,
+				Description: "Restart policy configuration for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"placement_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Placement constraints for Docker Swarm mode (JSON format).",
+				Computed:    true,
+				Description: "Placement constraints for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"update_config_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Update configuration for Docker Swarm mode (JSON format).",
+				Computed:    true,
+				Description: "Update configuration for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"rollback_config_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Rollback configuration for Docker Swarm mode (JSON format).",
+				Computed:    true,
+				Description: "Rollback configuration for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"mode_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Service mode for Docker Swarm: replicated or global (JSON format).",
+				Computed:    true,
+				Description: "Service mode for Docker Swarm: replicated or global (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"labels_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Labels for Docker Swarm service (JSON format).",
+				Computed:    true,
+				Description: "Labels for Docker Swarm service (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"network_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Network configuration for Docker Swarm mode (JSON array format).",
+				Computed:    true,
+				Description: "Network configuration for Docker Swarm mode (JSON array format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"stop_grace_period_swarm": schema.Int64Attribute{
 				Optional:    true,
-				Description: "Stop grace period in nanoseconds for Docker Swarm mode.",
+				Computed:    true,
+				Description: "Stop grace period in nanoseconds for Docker Swarm mode. Read from Dokploy when not set.",
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 			"endpoint_spec_swarm": schema.StringAttribute{
 				Optional:    true,
-				Description: "Endpoint specification for Docker Swarm mode (JSON format).",
+				Computed:    true,
+				Description: "Endpoint specification for Docker Swarm mode (JSON format). jsonencode(null) clears it. Read from Dokploy when not set.",
+				Validators:  []validator.String{jsonValidator{}},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Traefik configuration
 			"traefik_config": schema.StringAttribute{
 				Optional:    true,
-				Description: "Custom Traefik configuration for the application. This allows you to define custom routing rules, middleware, and other Traefik-specific settings.",
+				Computed:    true,
+				Description: "Custom Traefik configuration for the application. This allows you to define custom routing rules, middleware, and other Traefik-specific settings. Read from Dokploy when not set; written only when it changes.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 
 			// Networks
@@ -858,7 +960,7 @@ func (r *ApplicationResource) Create(ctx context.Context, req resource.CreateReq
 	}
 
 	// 2. Update general settings (sourceType, autoDeploy, replicas, etc.)
-	if err := r.updateGeneralSettings(createdApp.ID, &plan); err != nil {
+	if err := r.updateGeneralSettings(createdApp.ID, &plan, &ApplicationResourceModel{}); err != nil {
 		resp.Diagnostics.AddError("Error updating application general settings", err.Error())
 		return
 	}
@@ -907,15 +1009,7 @@ func (r *ApplicationResource) Create(ctx context.Context, req resource.CreateReq
 	// Update plan with values from the API
 	updatePlanFromApplication(&plan, finalApp)
 
-	// Read traefik config if it was set
-	if !plan.TraefikConfig.IsNull() && !plan.TraefikConfig.IsUnknown() {
-		traefikConfig, err := r.client.ReadTraefikConfig(createdApp.ID)
-		if err != nil {
-			resp.Diagnostics.AddWarning("Error reading Traefik config", err.Error())
-		} else if traefikConfig != "" {
-			plan.TraefikConfig = types.StringValue(traefikConfig)
-		}
-	}
+	resp.Diagnostics.Append(r.resolveTraefikConfig(createdApp.ID, &plan)...)
 
 	// 8. Deploy if requested
 	if !plan.DeployOnCreate.IsNull() && plan.DeployOnCreate.ValueBool() {
@@ -955,10 +1049,8 @@ func (r *ApplicationResource) Read(ctx context.Context, req resource.ReadRequest
 	if err != nil {
 		// Don't fail the read if traefik config can't be fetched
 		resp.Diagnostics.AddWarning("Error reading Traefik config", err.Error())
-	} else if traefikConfig != "" {
-		state.TraefikConfig = types.StringValue(traefikConfig)
 	} else {
-		state.TraefikConfig = types.StringNull()
+		state.TraefikConfig = stringFromAPI(state.TraefikConfig, traefikConfig)
 	}
 
 	diags = resp.State.Set(ctx, state)
@@ -989,7 +1081,7 @@ func (r *ApplicationResource) Update(ctx context.Context, req resource.UpdateReq
 	}
 
 	// 1. Update general settings
-	if err := r.updateGeneralSettings(appID, &plan); err != nil {
+	if err := r.updateGeneralSettings(appID, &plan, &state); err != nil {
 		resp.Diagnostics.AddError("Error updating application general settings", err.Error())
 		return
 	}
@@ -1015,16 +1107,11 @@ func (r *ApplicationResource) Update(ctx context.Context, req resource.UpdateReq
 		return
 	}
 
-	// 5. Update Traefik config if provided
-	if !plan.TraefikConfig.IsNull() && !plan.TraefikConfig.IsUnknown() {
+	// 5. Update the Traefik config if it changed. Dokploy writes the routes of dokploy_domain into the same file, so
+	// sending an unchanged value again could undo them.
+	if !plan.TraefikConfig.IsNull() && !plan.TraefikConfig.IsUnknown() && !plan.TraefikConfig.Equal(state.TraefikConfig) {
 		if err := r.client.UpdateTraefikConfig(appID, plan.TraefikConfig.ValueString()); err != nil {
 			resp.Diagnostics.AddError("Error updating Traefik config", err.Error())
-			return
-		}
-	} else if !state.TraefikConfig.IsNull() && (plan.TraefikConfig.IsNull() || plan.TraefikConfig.ValueString() == "") {
-		// Clear traefik config if it was set before but is now empty/null
-		if err := r.client.UpdateTraefikConfig(appID, ""); err != nil {
-			resp.Diagnostics.AddError("Error clearing Traefik config", err.Error())
 			return
 		}
 	}
@@ -1039,15 +1126,7 @@ func (r *ApplicationResource) Update(ctx context.Context, req resource.UpdateReq
 	// Update plan with values from the API
 	updatePlanFromApplication(&plan, finalApp)
 
-	// Read traefik config separately (not part of application response)
-	traefikConfig, err := r.client.ReadTraefikConfig(appID)
-	if err != nil {
-		resp.Diagnostics.AddWarning("Error reading Traefik config", err.Error())
-	} else if traefikConfig != "" {
-		plan.TraefikConfig = types.StringValue(traefikConfig)
-	} else {
-		plan.TraefikConfig = types.StringNull()
-	}
+	resp.Diagnostics.Append(r.resolveTraefikConfig(appID, &plan)...)
 
 	diags = resp.State.Set(ctx, plan)
 	resp.Diagnostics.Append(diags...)
@@ -1077,7 +1156,37 @@ func (r *ApplicationResource) ImportState(ctx context.Context, req resource.Impo
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
+// ModifyPlan rejects another server for an existing application: Dokploy has no way to change it, and planning a
+// replacement would delete the application.
+func (r *ApplicationResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+		return
+	}
+	var planned, current types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("server_id"), &planned)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("server_id"), &current)...)
+	if resp.Diagnostics.HasError() || planned.IsUnknown() || planned.ValueString() == current.ValueString() {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(path.Root("server_id"), "server_id cannot be changed",
+		fmt.Sprintf("Dokploy cannot move an existing application to another server. Keep server_id = %q, or create a new application on the other server.",
+			current.ValueString()))
+}
+
 // Helper functions
+
+// resolveTraefikConfig fills traefik_config from Dokploy when the plan left it unknown.
+func (r *ApplicationResource) resolveTraefikConfig(appID string, plan *ApplicationResourceModel) (diags diag.Diagnostics) {
+	if !plan.TraefikConfig.IsUnknown() {
+		return diags
+	}
+	traefikConfig, err := r.client.ReadTraefikConfig(appID)
+	if err != nil {
+		diags.AddWarning("Error reading Traefik config", err.Error())
+	}
+	plan.TraefikConfig = optionalString(traefikConfig)
+	return diags
+}
 
 func inferSourceType(plan *ApplicationResourceModel) types.String {
 	if !plan.DockerImage.IsNull() && !plan.DockerImage.IsUnknown() && plan.DockerImage.ValueString() != "" {
@@ -1098,7 +1207,8 @@ func inferSourceType(plan *ApplicationResourceModel) types.String {
 	return types.StringValue("github")
 }
 
-func (r *ApplicationResource) updateGeneralSettings(appID string, plan *ApplicationResourceModel) error {
+// updateGeneralSettings sends application.update. prior is the state before the update, or an empty model on create.
+func (r *ApplicationResource) updateGeneralSettings(appID string, plan, prior *ApplicationResourceModel) error {
 	generalApp := client.Application{
 		ID:         appID,
 		Name:       plan.Name.ValueString(),
@@ -1128,133 +1238,6 @@ func (r *ApplicationResource) updateGeneralSettings(appID string, plan *Applicat
 	if !plan.Command.IsNull() && !plan.Command.IsUnknown() {
 		generalApp.Command = plan.Command.ValueString()
 	}
-	if !plan.Args.IsNull() && !plan.Args.IsUnknown() {
-		generalApp.Args = client.StringOrStringSlice(plan.Args.ValueString())
-	}
-
-	// Preview deployments
-	generalApp.IsPreviewDeploymentsActive = plan.IsPreviewDeploymentsActive.ValueBool()
-	if !plan.PreviewEnv.IsNull() && !plan.PreviewEnv.IsUnknown() {
-		generalApp.PreviewEnv = plan.PreviewEnv.ValueString()
-	}
-	if !plan.PreviewBuildArgs.IsNull() && !plan.PreviewBuildArgs.IsUnknown() {
-		generalApp.PreviewBuildArgs = plan.PreviewBuildArgs.ValueString()
-	}
-	if !plan.PreviewWildcard.IsNull() && !plan.PreviewWildcard.IsUnknown() {
-		generalApp.PreviewWildcard = plan.PreviewWildcard.ValueString()
-	}
-	if !plan.PreviewPort.IsNull() && !plan.PreviewPort.IsUnknown() {
-		generalApp.PreviewPort = plan.PreviewPort.ValueInt64()
-	}
-	generalApp.PreviewHttps = plan.PreviewHttps.ValueBool()
-	if !plan.PreviewPath.IsNull() && !plan.PreviewPath.IsUnknown() {
-		generalApp.PreviewPath = plan.PreviewPath.ValueString()
-	}
-	if !plan.PreviewCertificateType.IsNull() && !plan.PreviewCertificateType.IsUnknown() {
-		generalApp.PreviewCertificateType = plan.PreviewCertificateType.ValueString()
-	}
-	if !plan.PreviewCustomCertResolver.IsNull() && !plan.PreviewCustomCertResolver.IsUnknown() {
-		generalApp.PreviewCustomCertResolver = plan.PreviewCustomCertResolver.ValueString()
-	}
-	if !plan.PreviewLimit.IsNull() && !plan.PreviewLimit.IsUnknown() {
-		generalApp.PreviewLimit = plan.PreviewLimit.ValueInt64()
-	}
-	generalApp.PreviewRequireCollaboratorPermissions = plan.PreviewRequireCollaboratorPermissions.ValueBool()
-	if !plan.PreviewBuildSecrets.IsNull() && !plan.PreviewBuildSecrets.IsUnknown() {
-		generalApp.PreviewBuildSecrets = plan.PreviewBuildSecrets.ValueString()
-	}
-
-	// Rollback
-	generalApp.RollbackActive = plan.RollbackActive.ValueBool()
-	if !plan.RollbackRegistryId.IsNull() && !plan.RollbackRegistryId.IsUnknown() {
-		generalApp.RollbackRegistryId = plan.RollbackRegistryId.ValueString()
-	}
-
-	// Build server
-	if !plan.BuildServerId.IsNull() && !plan.BuildServerId.IsUnknown() {
-		generalApp.BuildServerId = plan.BuildServerId.ValueString()
-	}
-	if !plan.BuildRegistryId.IsNull() && !plan.BuildRegistryId.IsUnknown() {
-		generalApp.BuildRegistryId = plan.BuildRegistryId.ValueString()
-	}
-
-	// Display
-	if !plan.Title.IsNull() && !plan.Title.IsUnknown() {
-		generalApp.Title = plan.Title.ValueString()
-	}
-	if !plan.Subtitle.IsNull() && !plan.Subtitle.IsUnknown() {
-		generalApp.Subtitle = plan.Subtitle.ValueString()
-	}
-	generalApp.Enabled = plan.Enabled.ValueBool()
-
-	// Docker Swarm fields - parse JSON strings to maps
-	if !plan.HealthCheckSwarm.IsNull() && !plan.HealthCheckSwarm.IsUnknown() {
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.HealthCheckSwarm.ValueString()), &m); err != nil {
-			return fmt.Errorf("invalid JSON for health_check_swarm: %w", err)
-		}
-		generalApp.HealthCheckSwarm = m
-	}
-	if !plan.RestartPolicySwarm.IsNull() && !plan.RestartPolicySwarm.IsUnknown() {
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.RestartPolicySwarm.ValueString()), &m); err != nil {
-			return fmt.Errorf("invalid JSON for restart_policy_swarm: %w", err)
-		}
-		generalApp.RestartPolicySwarm = m
-	}
-	if !plan.PlacementSwarm.IsNull() && !plan.PlacementSwarm.IsUnknown() {
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.PlacementSwarm.ValueString()), &m); err != nil {
-			return fmt.Errorf("invalid JSON for placement_swarm: %w", err)
-		}
-		generalApp.PlacementSwarm = m
-	}
-	if !plan.UpdateConfigSwarm.IsNull() && !plan.UpdateConfigSwarm.IsUnknown() {
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.UpdateConfigSwarm.ValueString()), &m); err != nil {
-			return fmt.Errorf("invalid JSON for update_config_swarm: %w", err)
-		}
-		generalApp.UpdateConfigSwarm = m
-	}
-	if !plan.RollbackConfigSwarm.IsNull() && !plan.RollbackConfigSwarm.IsUnknown() {
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.RollbackConfigSwarm.ValueString()), &m); err != nil {
-			return fmt.Errorf("invalid JSON for rollback_config_swarm: %w", err)
-		}
-		generalApp.RollbackConfigSwarm = m
-	}
-	if !plan.ModeSwarm.IsNull() && !plan.ModeSwarm.IsUnknown() {
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.ModeSwarm.ValueString()), &m); err != nil {
-			return fmt.Errorf("invalid JSON for mode_swarm: %w", err)
-		}
-		generalApp.ModeSwarm = m
-	}
-	if !plan.LabelsSwarm.IsNull() && !plan.LabelsSwarm.IsUnknown() {
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.LabelsSwarm.ValueString()), &m); err != nil {
-			return fmt.Errorf("invalid JSON for labels_swarm: %w", err)
-		}
-		generalApp.LabelsSwarm = m
-	}
-	if !plan.NetworkSwarm.IsNull() && !plan.NetworkSwarm.IsUnknown() {
-		var arr []map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.NetworkSwarm.ValueString()), &arr); err != nil {
-			return fmt.Errorf("invalid JSON for network_swarm: %w", err)
-		}
-		generalApp.NetworkSwarm = arr
-	}
-	if !plan.StopGracePeriodSwarm.IsNull() && !plan.StopGracePeriodSwarm.IsUnknown() {
-		val := plan.StopGracePeriodSwarm.ValueInt64()
-		generalApp.StopGracePeriodSwarm = &val
-	}
-	if !plan.EndpointSpecSwarm.IsNull() && !plan.EndpointSpecSwarm.IsUnknown() {
-		var m map[string]interface{}
-		if err := json.Unmarshal([]byte(plan.EndpointSpecSwarm.ValueString()), &m); err != nil {
-			return fmt.Errorf("invalid JSON for endpoint_spec_swarm: %w", err)
-		}
-		generalApp.EndpointSpecSwarm = m
-	}
 
 	// Networks
 	if !plan.NetworkIds.IsNull() && !plan.NetworkIds.IsUnknown() {
@@ -1269,19 +1252,29 @@ func (r *ApplicationResource) updateGeneralSettings(appID string, plan *Applicat
 		generalApp.DetachDokployNetwork = &v
 	}
 
-	_, err := r.client.UpdateApplicationGeneral(generalApp)
+	settings, err := changedApplicationSettings(plan, prior)
+	if err != nil {
+		return err
+	}
+	_, err = r.client.UpdateApplicationGeneral(generalApp, settings)
 	return err
 }
 
 func (r *ApplicationResource) saveBuildType(appID string, plan *ApplicationResourceModel) error {
-	return r.client.SaveBuildType(
-		appID,
-		plan.BuildType.ValueString(),
-		plan.DockerfilePath.ValueString(),
-		plan.DockerContextPath.ValueString(),
-		plan.DockerBuildStage.ValueString(),
-		plan.PublishDirectory.ValueString(),
-	)
+	input := client.SaveBuildTypeInput{
+		ApplicationID:     appID,
+		BuildType:         plan.BuildType.ValueString(),
+		Dockerfile:        plan.DockerfilePath.ValueString(),
+		DockerContextPath: plan.DockerContextPath.ValueString(),
+		DockerBuildStage:  plan.DockerBuildStage.ValueString(),
+		PublishDirectory:  plan.PublishDirectory.ValueString(),
+		HerokuVersion:     plan.HerokuVersion.ValueString(),
+		RailpackVersion:   plan.RailpackVersion.ValueString(),
+	}
+	if !plan.IsStaticSpa.IsUnknown() {
+		input.IsStaticSpa = plan.IsStaticSpa.ValueBoolPointer()
+	}
+	return r.client.SaveBuildType(input)
 }
 
 func (r *ApplicationResource) saveSourceProvider(appID string, plan *ApplicationResourceModel) error {
@@ -1423,7 +1416,7 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 
 	// Networks and metadata: values the plan left unknown come from the API.
 	if plan.NetworkIds.IsUnknown() {
-		plan.NetworkIds = networkIDsFromAPI(app.NetworkIds)
+		plan.NetworkIds = stringListFromAPI(app.NetworkIds)
 	}
 	if plan.DetachDokployNetwork.IsUnknown() {
 		plan.DetachDokployNetwork = types.BoolPointerValue(app.DetachDokployNetwork)
@@ -1639,14 +1632,9 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 	if app.PreviewCustomCertResolver != "" {
 		plan.PreviewCustomCertResolver = types.StringValue(app.PreviewCustomCertResolver)
 	}
-	// Parse PreviewLabels from JSON string to types.List
-	if app.PreviewLabels != "" {
-		var previewLabels []string
-		if err := json.Unmarshal([]byte(app.PreviewLabels), &previewLabels); err == nil {
-			if listVal, diag := types.ListValueFrom(context.Background(), types.StringType, previewLabels); !diag.HasError() {
-				plan.PreviewLabels = listVal
-			}
-		}
+	// Same guard as watch_paths.
+	if len(app.PreviewLabels) > 0 {
+		plan.PreviewLabels = stringListFromAPI(app.PreviewLabels)
 	}
 
 	// Populate WatchPaths from the API response. Guard on len > 0 so that an
@@ -1678,60 +1666,23 @@ func updatePlanFromApplication(plan *ApplicationResourceModel, app *client.Appli
 		}
 	}
 
-	// Docker Swarm fields - convert maps to JSON strings
-	if app.HealthCheckSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.HealthCheckSwarm); err == nil {
-			plan.HealthCheckSwarm = types.StringValue(string(jsonBytes))
+	// Docker Swarm fields and arguments
+	for _, f := range swarmFields(plan, app) {
+		if f.value.IsUnknown() {
+			*f.value = jsonFromAPI(types.StringNull(), f.api)
 		}
 	}
-	if app.RestartPolicySwarm != nil {
-		if jsonBytes, err := json.Marshal(app.RestartPolicySwarm); err == nil {
-			plan.RestartPolicySwarm = types.StringValue(string(jsonBytes))
-		}
+	if plan.StopGracePeriodSwarm.IsUnknown() {
+		plan.StopGracePeriodSwarm = types.Int64PointerValue(app.StopGracePeriodSwarm)
 	}
-	if app.PlacementSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.PlacementSwarm); err == nil {
-			plan.PlacementSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.UpdateConfigSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.UpdateConfigSwarm); err == nil {
-			plan.UpdateConfigSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.RollbackConfigSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.RollbackConfigSwarm); err == nil {
-			plan.RollbackConfigSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.ModeSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.ModeSwarm); err == nil {
-			plan.ModeSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.LabelsSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.LabelsSwarm); err == nil {
-			plan.LabelsSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.NetworkSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.NetworkSwarm); err == nil {
-			plan.NetworkSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.StopGracePeriodSwarm != nil {
-		plan.StopGracePeriodSwarm = types.Int64Value(*app.StopGracePeriodSwarm)
-	}
-	if app.EndpointSpecSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.EndpointSpecSwarm); err == nil {
-			plan.EndpointSpecSwarm = types.StringValue(string(jsonBytes))
-		}
+	if plan.Args.IsUnknown() {
+		plan.Args = stringListFromAPI(app.Args)
 	}
 }
 
-// networkIDsFromAPI is the network_ids value for the API's networkIds: a list (empty when the application joins no
-// extra network) or null when the API does not return the field (Dokploy releases without the Networks feature).
-func networkIDsFromAPI(ids []string) types.List {
+// stringListFromAPI is the value for a list of strings: null when the API has none or does not return the field, and an
+// empty list when it returns one.
+func stringListFromAPI(ids []string) types.List {
 	if ids == nil {
 		return types.ListNull(types.StringType)
 	}
@@ -1935,9 +1886,7 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	if app.Command != "" {
 		state.Command = types.StringValue(app.Command)
 	}
-	if app.Args != "" {
-		state.Args = types.StringValue(string(app.Args))
-	}
+	state.Args = stringListFromAPI(app.Args)
 
 	// Preview deployments - always set computed fields
 	state.IsPreviewDeploymentsActive = types.BoolValue(app.IsPreviewDeploymentsActive)
@@ -1989,75 +1938,26 @@ func readApplicationIntoState(state *ApplicationResourceModel, app *client.Appli
 	if app.PreviewCustomCertResolver != "" {
 		state.PreviewCustomCertResolver = types.StringValue(app.PreviewCustomCertResolver)
 	}
-	// Parse PreviewLabels from JSON string to types.List
-	if app.PreviewLabels != "" {
-		var previewLabels []string
-		if err := json.Unmarshal([]byte(app.PreviewLabels), &previewLabels); err == nil {
-			if listVal, diags := types.ListValueFrom(context.Background(), types.StringType, previewLabels); !diags.HasError() {
-				state.PreviewLabels = listVal
-			}
-		}
+	// Same guard as watch_paths.
+	if len(app.PreviewLabels) > 0 {
+		state.PreviewLabels = stringListFromAPI(app.PreviewLabels)
 	}
 
 	// Application status (computed)
 	state.ApplicationStatus = types.StringValue(app.ApplicationStatus)
 
 	// Networks and metadata
-	state.NetworkIds = networkIDsFromAPI(app.NetworkIds)
+	state.NetworkIds = stringListFromAPI(app.NetworkIds)
 	state.DetachDokployNetwork = types.BoolPointerValue(app.DetachDokployNetwork)
 	state.CreatedAt = optionalString(app.CreatedAt)
 	state.RefreshToken = optionalString(app.RefreshToken)
 	state.HasGitProviderAccess = types.BoolPointerValue(app.HasGitProviderAccess)
 
-	// Docker Swarm fields - convert maps to JSON strings
-	if app.HealthCheckSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.HealthCheckSwarm); err == nil {
-			state.HealthCheckSwarm = types.StringValue(string(jsonBytes))
-		}
+	// Docker Swarm fields
+	for _, f := range swarmFields(state, app) {
+		*f.value = jsonFromAPI(*f.value, f.api)
 	}
-	if app.RestartPolicySwarm != nil {
-		if jsonBytes, err := json.Marshal(app.RestartPolicySwarm); err == nil {
-			state.RestartPolicySwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.PlacementSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.PlacementSwarm); err == nil {
-			state.PlacementSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.UpdateConfigSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.UpdateConfigSwarm); err == nil {
-			state.UpdateConfigSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.RollbackConfigSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.RollbackConfigSwarm); err == nil {
-			state.RollbackConfigSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.ModeSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.ModeSwarm); err == nil {
-			state.ModeSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.LabelsSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.LabelsSwarm); err == nil {
-			state.LabelsSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.NetworkSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.NetworkSwarm); err == nil {
-			state.NetworkSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
-	if app.StopGracePeriodSwarm != nil {
-		state.StopGracePeriodSwarm = types.Int64Value(*app.StopGracePeriodSwarm)
-	}
-	if app.EndpointSpecSwarm != nil {
-		if jsonBytes, err := json.Marshal(app.EndpointSpecSwarm); err == nil {
-			state.EndpointSpecSwarm = types.StringValue(string(jsonBytes))
-		}
-	}
+	state.StopGracePeriodSwarm = types.Int64PointerValue(app.StopGracePeriodSwarm)
 }
 
 // stringFromAPI is the state value for an attribute that Read always takes from the API. An empty API value is null,
